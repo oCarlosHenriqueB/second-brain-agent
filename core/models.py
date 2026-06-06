@@ -19,11 +19,23 @@ class Summary:
     word_count: int
 
 
-@dataclass
 class Flashcard:
     """A single flashcard with a question and an answer."""
-    front: str
-    back: str
+
+    def __init__(self, front: str, back: str) -> None:
+        self.front = front.strip()
+        self.back = back.strip()
+
+    def to_markdown(self) -> str:
+        return f"**Q:** {self.front}\n**A:** {self.back}"
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Flashcard):
+            return NotImplemented
+        return self.front == other.front and self.back == other.back
+
+    def __repr__(self) -> str:
+        return f"Flashcard(front={self.front!r}, back={self.back!r})"
 
 
 @dataclass
