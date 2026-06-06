@@ -1,0 +1,35 @@
+# ── LLM & Agent Framework ─────────────────────────────────────────────────────
+anthropic>=0.25.0          # Anthropic Claude API
+openai>=1.30.0             # OpenAI API (optional, alternative LLM)
+langchain>=0.2.0           # Agent orchestration framework
+langchain-anthropic>=0.1.0
+
+# ── Vector Memory ──────────────────────────────────────────────────────────────
+chromadb>=0.5.0            # Local vector database
+sentence-transformers>=3.0.0  # Embedding models
+
+# ── Ingestion ──────────────────────────────────────────────────────────────────
+pypdf>=4.2.0               # PDF parsing
+beautifulsoup4>=4.12.0     # HTML/web scraping
+requests>=2.32.0           # HTTP client
+trafilatura>=1.9.0         # Web content extraction
+
+# ── API ────────────────────────────────────────────────────────────────────────
+fastapi>=0.111.0
+uvicorn[standard]>=0.30.0
+pydantic>=2.7.0
+pydantic-settings>=2.2.0
+
+# ── CLI ────────────────────────────────────────────────────────────────────────
+typer>=0.12.0
+rich>=13.7.0               # Terminal formatting
+
+# ── Storage & Config ───────────────────────────────────────────────────────────
+python-dotenv>=1.0.0
+sqlalchemy>=2.0.0          # Relational storage (optional)
+
+# ── Dev & Testing ──────────────────────────────────────────────────────────────
+pytest>=8.2.0
+pytest-asyncio>=0.23.0
+httpx>=0.27.0              # Async HTTP client / FastAPI test client
+ruff>=0.4.0                # Linter + formatter

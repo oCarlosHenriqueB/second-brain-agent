@@ -1,0 +1,149 @@
+# Architecture — Second Brain Agent
+
+## Overview
+
+Second Brain Agent transforms consumed content (text, PDFs, videos, web pages)
+into structured knowledge through summaries, flashcards, and semantic memory.
+
+The architecture prioritizes simplicity and extensibility: each version adds a
+new adapter without modifying existing business logic.
+
+---
+
+## Directory Structure
+
+```
+second-brain-agent/
+├── core/           # Business logic — no LLM SDKs, no interface dependencies
+│   ├── models.py   # Domain models: Summary, FlashcardDeck, ProcessResult
+│   ├── pipeline.py # Orchestration: text → ProcessResult
+│   └── writer.py   # Output adapter interface + FileWriter
+├── ingestion/      # Input adapters — one file per source type
+│   └── text.py     # Plain text loader
+├── tools/                    # LLM integrations only — no business logic
+│   ├── base.py               # LLMProvider Protocol (SummarizeProvider, FlashcardProvider)
+│   ├── summarizer.py         # Router: delegates to active provider
+│   ├── flashcard_generator.py# Router: delegates to active provider
+│   ├── anthropic_provider.py # Anthropic Claude implementation
+│   ├── ollama_provider.py    # Ollama local implementation (default)
+│   └── mock_provider.py      # Mock implementation for tests and CI
+├── cli/            # Thin CLI wrapper — argument parsing only
+│   └── main.py
+└── tests/          # Unit tests — all external calls are mocked
+```
+
+---
+
+## Dependency Flow
+
+```
+cli/  ──►  core/pipeline  ──►  tools/
+                │
+                ├──►  core/models
+                └──►  core/writer (BaseWriter)
+                            └──►  FileWriter
+                                  ObsidianWriter (V2)
+
+ingestion/  ──►  cli/  (text loaded before pipeline is called)
+```
+
+**Rule: dependencies flow downward only.**
+`core/` and `tools/` never import from `cli/`, `api/`, or any interface layer.
+
+---
+
+## Architectural Rules
+
+### Rule 1 — `tools/` is restricted to LLM integrations
+`tools/` contains only modules that call language model APIs.
+It must not become a generic utilities folder.
+Non-LLM utilities belong in `core/` or a dedicated `utils/` module.
+
+### Rule 2 — No premature abstractions
+Abstractions are introduced only when there is a concrete second use case.
+`BaseWriter` exists because `FileWriter` and `ObsidianWriter` share the same
+interface. A `BaseIngestion` class will only be created when a second loader
+is implemented.
+
+### Rule 3 — `pipeline.py` has no knowledge of storage
+The pipeline receives a `writer: BaseWriter` via dependency injection.
+It calls `writer.write(result)` and stops there.
+It never opens files, imports `pathlib`, or knows where data is persisted.
+
+### Rule 4 — Architectural decisions are documented here
+This file is updated whenever a significant decision is made.
+It documents the motivation, the alternatives considered, and the trade-offs
+accepted — not just the outcome.
+
+### Rule 5 — `core/` never imports LLM SDKs
+`anthropic`, `openai`, `ollama`, and any other model provider SDK must remain
+isolated in `tools/`.
+Motivation: decouples business logic from infrastructure, simplifies testing,
+and allows swapping providers without touching the pipeline.
+
+**Implementation:** `tools/summarizer.py` and `tools/flashcard_generator.py` act
+as routers — they read `LLM_PROVIDER` from the environment and delegate to the
+correct provider module. `core/pipeline.py` is unaware of this routing.
+
+**Provider selection:**
+```
+LLM_PROVIDER=ollama     → tools/ollama_provider.py     (default, free, local)
+LLM_PROVIDER=anthropic  → tools/anthropic_provider.py  (requires API key)
+LLM_PROVIDER=mock       → tools/mock_provider.py       (tests and CI)
+```
+
+**Contract:** `tools/base.py` defines two `Protocol` classes —
+`SummarizeProvider` and `FlashcardProvider` — that document the expected
+interface. Providers satisfy the contract structurally (duck typing);
+no inheritance is required. The Protocol uses `core.models.Flashcard`
+as the shared return type, avoiding circular imports between `tools/` modules.
+
+---
+
+## Versioning Roadmap
+
+| Version | Scope | Status |
+|---------|-------|--------|
+| V1 | MVP: text → summary + flashcards → Markdown files | ✅ Done |
+| V2 | `ObsidianWriter` — save outputs directly to Obsidian vault | Planned |
+| V3 | `ingestion/pdf.py` — PDF as input source | Planned |
+| V4 | `ingestion/youtube.py`, `ingestion/web.py` | Planned |
+| V5 | ChromaDB + semantic memory + connections between notes | Planned |
+
+Each version adds a new adapter. The pipeline is never rewritten.
+
+---
+
+## Decisions Log
+
+### 2026-06 — Initial architecture
+**Decision:** separate `core/`, `tools/`, `ingestion/`, and `cli/` from the start.
+**Alternatives considered:** flat structure (all modules in root), single `agent.py` file.
+**Reason rejected:** flat structure couples orchestration to interface; harder to test
+and impossible to reuse across CLI, API, and bot without refactoring.
+
+### 2026-06 — ObsidianWriter before PDF
+**Decision:** implement Obsidian integration (V2) before PDF ingestion (V3).
+**Reason:** the first user already uses Obsidian daily. Obsidian forces the creation
+of the `BaseWriter` abstraction, which PDF and all future output adapters will reuse.
+
+### 2026-06 — No LLMProvider abstraction in V1 (superseded)
+**Original decision:** call the Anthropic SDK directly, no abstract interface.
+**Reason at the time:** only one provider; Rule #2 applies.
+**Superseded by:** 2026-06 provider routing decision below.
+
+### 2026-06 — Provider routing via LLM_PROVIDER + Protocol
+**Context:** API credits unavailable; need to run locally without cost.
+**Decision:** introduce `tools/base.py` with `SummarizeProvider` and
+`FlashcardProvider` Protocols. Refactor `tools/summarizer.py` and
+`tools/flashcard_generator.py` into routers. Add `OllamaProvider` (default),
+`AnthropicProvider`, and `MockProvider`.
+**Why Protocol and not ABC:** providers don't need to inherit from a base class.
+Structural typing (duck typing) is sufficient and more idiomatic in Python 3.10+.
+**Why now and not premature:** three concrete providers were being implemented
+simultaneously. Defining the contract at this point costs 15 lines and prevents
+interface drift across providers. Rule #2 is satisfied — the need is concrete.
+**Circular import resolution:** `tools/base.py` imports `Flashcard` from
+`core/models.py` (neutral location), not from `tools/flashcard_generator.py`.
+This eliminates any risk of circular imports within `tools/`.
+**Impact on pipeline:** zero. `core/pipeline.py` was not modified.

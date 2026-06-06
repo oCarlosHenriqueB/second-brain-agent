@@ -1,0 +1,156 @@
+# Second Brain Agent
+
+> Transform consumed content into structured, reusable knowledge — locally, for free.
+
+An AI-powered personal knowledge agent that reads a text file and produces a summary and flashcards, saved as Markdown files ready for Obsidian, Notion, or any note-taking tool.
+
+---
+
+## Demo
+
+```bash
+python3 -m cli.main --topic "RAG" --file artigo.txt
+```
+
+```
+╭─────────────────────────────────────╮
+│ Second Brain Agent                  │
+│ Topic: RAG  |  File: artigo.txt     │
+╰─────────────────────────────────────╯
+Loaded 312 words from artigo.txt
+
+✓ Summary saved    → outputs/summary.md
+✓ Flashcards saved → outputs/flashcards.md
+
+Done. 42 words in summary · 8 flashcards generated.
+```
+
+---
+
+## Features
+
+- **Summary** — concise, preserves key concepts, matches the input language
+- **Flashcards** — quantity scales with text length (8 / 12 / 20 cards)
+- **Multiple LLM providers** — Ollama (free, local), Anthropic, or Mock for CI
+- **Markdown output** — works with Obsidian, Notion, Logseq, and any editor
+
+---
+
+## Architecture
+
+```
+second-brain-agent/
+├── core/                    # Business logic — no LLM SDKs, no interface coupling
+│   ├── models.py            # Domain models: Summary, FlashcardDeck, ProcessResult
+│   ├── pipeline.py          # Orchestration: text → ProcessResult
+│   └── writer.py            # Output adapters: BaseWriter (ABC) + FileWriter
+├── ingestion/               # Input adapters — one file per source type
+│   └── text.py              # Plain text loader
+├── tools/                   # LLM integrations only
+│   ├── base.py              # LLMProvider Protocol
+│   ├── summarizer.py        # Router — delegates to active provider
+│   ├── flashcard_generator.py
+│   ├── anthropic_provider.py
+│   ├── ollama_provider.py
+│   └── mock_provider.py
+├── cli/                     # Thin CLI wrapper
+│   └── main.py
+└── tests/                   # 16 unit tests — all external calls mocked
+```
+
+Dependencies flow downward only: `cli → core → tools`.
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full decision log and architectural rules.
+
+---
+
+## Requirements
+
+- Python 3.11+
+- [Ollama](https://ollama.com) (free, local) **or** an Anthropic API key
+
+---
+
+## Setup
+
+```bash
+git clone https://github.com/your-username/second-brain-agent.git
+cd second-brain-agent
+
+python3 -m venv .venv
+source .venv/bin/activate       # Windows: .venv\Scripts\activate
+
+pip install -r requirements.txt
+
+cp .env.example .env
+# Edit .env — set LLM_PROVIDER and credentials
+```
+
+---
+
+## LLM Providers
+
+Select the provider via the `LLM_PROVIDER` environment variable:
+
+| Provider | Value | Requires |
+|----------|-------|----------|
+| Ollama (default) | `ollama` | [Ollama app](https://ollama.com/download) + `ollama pull llama3.2` |
+| Anthropic | `anthropic` | `ANTHROPIC_API_KEY` in `.env` |
+| Mock | `mock` | Nothing — for tests and CI |
+
+### Ollama setup (free, local)
+
+```bash
+# Install from https://ollama.com/download
+ollama pull llama3.2:1b   # ~1.3GB, recommended for 8GB RAM
+```
+
+---
+
+## Usage
+
+```bash
+# With Ollama (default)
+export LLM_PROVIDER=ollama
+export OLLAMA_MODEL=llama3.2:1b
+python3 -m cli.main --file artigo.txt --topic "RAG"
+
+# With Anthropic
+export LLM_PROVIDER=anthropic
+export ANTHROPIC_API_KEY=sk-ant-...
+python3 -m cli.main --file artigo.txt --topic "RAG"
+```
+
+### Options
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `--file`, `-f` | Path to input text file | required |
+| `--topic`, `-t` | Label used in output headers | `"Unknown"` |
+| `--output-dir`, `-o` | Directory for output files | `outputs/` |
+
+---
+
+## Running tests
+
+```bash
+export LLM_PROVIDER=mock
+pytest tests/ -v
+```
+
+---
+
+## Roadmap
+
+| Version | Scope | Status |
+|---------|-------|--------|
+| V1 | Text → Summary + Flashcards → Markdown | ✅ Done |
+| V2 | Obsidian output adapter | Planned |
+| V3 | PDF input adapter | Planned |
+| V4 | YouTube + web ingestion | Planned |
+| V5 | ChromaDB + semantic memory | Planned |
+
+---
+
+## License
+
+MIT — see [LICENSE](./LICENSE)

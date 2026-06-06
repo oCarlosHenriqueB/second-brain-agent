@@ -1,0 +1,61 @@
+# ── Python ─────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# ── Virtual environments ────────────────────────────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+
+# ── Environment & secrets ───────────────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+.env.production
+.env.staging
+*.pem
+*.key
+
+# ── Storage & vector DB ─────────────────────────────────────────────────────────
+storage/
+chroma_db/
+*.db
+*.sqlite
+
+# ── Testing & coverage ─────────────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# ── Linting & type checking ─────────────────────────────────────────────────────
+.ruff_cache/
+.mypy_cache/
+
+# ── IDEs ────────────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ── macOS ───────────────────────────────────────────────────────────────────────
+.DS_Store
+
+# ── Outputs (generated at runtime) ─────────────────────────────────────────────
+outputs/
+
+# ── Logs ────────────────────────────────────────────────────────────────────────
+*.log
+logs/
+
+# ── Test/sample files ───────────────────────────────────────────────────────────
+teste.txt
+sample.txt
