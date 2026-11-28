@@ -6,6 +6,32 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [3.0.0] — 2026-11-28
+
+### Added
+
+**PDF input**
+- `ingestion/pdf.py` — reads the PDF text layer with `pypdf`; joins hyphenated line breaks and drops bare page numbers
+- `--pages` / `-p` — 1-based page selection (`5`, `1-10`, `1-3,7,10-12`)
+- Clear errors for scanned PDFs (no text layer), password-protected and unreadable files
+- `ingestion.load()` — picks the loader by extension (`.pdf` → PDF, others → text); `.md` now accepted
+
+**Long texts (Ollama)**
+- Texts over `OLLAMA_CHUNK_WORDS` (default 2,500) are processed in parts split on paragraph boundaries
+- Summary has one `## Parte N/M` section per part
+- Flashcards are shared across parts in proportion to their size, without repeats
+- CLI warns that long texts take several minutes
+
+**Tests**
+- `tests/test_ingestion.py` — PDF loading, page selection, routing
+- `tests/pdf_factory.py` — builds small PDFs on the fly (no binary fixtures)
+- Chunking tests in `tests/test_ollama_provider.py`; PDF + `--pages` CLI tests
+
+### Changed
+- `source` in note frontmatter is the file name (plus pages, when given) instead of the full path
+
+---
+
 ## [2.0.0] — 2026-06-06
 
 ### Added
@@ -112,9 +138,6 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - Daily use with real articles and study materials
 - Quality assessment of summaries and flashcards inside Obsidian
 - Logging of observed issues and improvement opportunities
-
-### Planned — V3 (post-validation)
-- `ingestion/pdf.py` — PDF as input source
 
 ### Planned — V4
 - `ingestion/youtube.py` — YouTube transcripts as input

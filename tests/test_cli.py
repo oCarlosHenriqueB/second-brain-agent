@@ -72,3 +72,31 @@ class TestCliRun:
         assert "Provider: mock" in result.output
         assert (vault / "IA" / "IA — Resumo.md").is_file()
         assert (vault / "IA" / "IA — Flashcards.md").is_file()
+
+    def test_pdf_with_pages(self, tmp_path, monkeypatch):
+        from tests.pdf_factory import make_pdf
+
+        env = tmp_path / ".env"
+        env.write_text("LLM_PROVIDER=mock\n")
+        monkeypatch.setattr(cli, "ENV_FILE", env)
+        source = make_pdf(tmp_path / "apostila.pdf", [["Capa."], ["Fotossíntese e luz."], ["Fim."]])
+        out = tmp_path / "out"
+
+        result = CliRunner().invoke(
+            cli.app, ["--file", str(source), "--topic", "Bio", "--pages", "2", "-o", str(out)]
+        )
+
+        assert result.exit_code == 0, result.output
+        assert "(pages 2)" in result.output
+        assert "apostila.pdf (pages 2)" in (out / "summary.md").read_text(encoding="utf-8")
+
+    def test_bad_page_selection_is_a_clean_error(self, tmp_path, monkeypatch):
+        from tests.pdf_factory import make_pdf
+
+        monkeypatch.setattr(cli, "ENV_FILE", tmp_path / "none.env")
+        source = make_pdf(tmp_path / "a.pdf", [["Uma página."]])
+
+        result = CliRunner().invoke(cli.app, ["--file", str(source), "--pages", "5"])
+
+        assert result.exit_code == 1
+        assert "out of range" in result.output

@@ -50,6 +50,11 @@ _WORDS_PER_BULLET = 40
 _MIN_BULLETS = 3
 _MAX_BULLETS = 12
 
+# Long texts (e.g. PDFs) are processed in parts that fit the context window.
+# ~2,500 words ≈ 4k tokens in Portuguese, leaving room for the prompt and the reply.
+_CHUNK_WORDS = int(os.getenv("OLLAMA_CHUNK_WORDS", "2500"))
+_PART_LABEL = {"pt": "Parte", "en": "Part"}
+
 _STOPWORDS = {
     "pt": {"o", "a", "os", "as", "de", "do", "da", "dos", "das", "em", "no", "na",
            "um", "uma", "que", "é", "para", "com", "não", "por", "mais", "como",
@@ -141,7 +146,21 @@ def summarize(text: str) -> str:
         raise ValueError("Input text must not be empty.")
 
     lang = _detect_language(text)
-    prompt = PROMPTS[lang]["summary"].format(text=text, bullets=_max_bullets(len(text.split())))
+    chunks = _split_chunks(text)
+    if len(chunks) == 1:
+        return _summarize_chunk(text, lang)
+
+    # Long text: one section per part, so details from every part survive.
+    label = _PART_LABEL[lang]
+    sections = [
+        f"## {label} {i}/{len(chunks)}\n\n{_summarize_chunk(chunk, lang)}"
+        for i, chunk in enumerate(chunks, start=1)
+    ]
+    return "\n\n".join(sections)
+
+
+def _summarize_chunk(chunk: str, lang: str) -> str:
+    prompt = PROMPTS[lang]["summary"].format(text=chunk, bullets=_max_bullets(len(chunk.split())))
     return _call_ollama(prompt, temperature=0.2).strip()
 
 
@@ -156,14 +175,20 @@ def generate_flashcards(text: str) -> tuple[list[Flashcard], str]:
     target_count = _target_count(word_count)
     lang = _detect_language(text)
 
+    chunks = _split_chunks(text)
+    quotas = _split_quota(target_count, [len(c.split()) for c in chunks])
+
     cards: list[Flashcard] = []
-    for _ in range(1 + _MAX_EXTRA_ATTEMPTS):
-        missing = target_count - len(cards)
-        if missing <= 0:
-            break
-        prompt = _flashcard_prompt(text, missing, lang, existing=cards)
-        raw = _call_ollama(prompt, temperature=0.3, schema=FLASHCARD_SCHEMA)
-        cards = _merge_unique(cards, _parse_cards(raw))
+    for chunk, quota in zip(chunks, quotas):
+        goal = len(cards) + quota
+        for _ in range(1 + _MAX_EXTRA_ATTEMPTS):
+            missing = goal - len(cards)
+            if missing <= 0:
+                break
+            prompt = _flashcard_prompt(chunk, missing, lang, existing=cards)
+            raw = _call_ollama(prompt, temperature=0.3, schema=FLASHCARD_SCHEMA)
+            new = _merge_unique(cards, _parse_cards(raw))
+            cards = new[:goal]  # a part never takes another part's share
 
     cards = cards[:target_count]
     return cards, _format_markdown(cards, word_count, target_count)
@@ -224,6 +249,56 @@ def _detect_language(text: str) -> str:
     words = re.findall(r"[a-zà-ú]+", text.lower())
     scores = {lang: sum(w in stop for w in words) for lang, stop in _STOPWORDS.items()}
     return "en" if scores["en"] > scores["pt"] else "pt"
+
+
+def _split_chunks(text: str, max_words: int | None = None) -> list[str]:
+    """
+    Split ``text`` into parts of at most ``max_words`` words, on paragraph
+    boundaries when possible. Short texts come back as a single part.
+    """
+    max_words = max_words or _CHUNK_WORDS
+    if len(text.split()) <= max_words:
+        return [text]
+
+    chunks: list[str] = []
+    current: list[str] = []
+    size = 0
+    for para in re.split(r"\n\s*\n", text):
+        words = para.split()
+        if not words:
+            continue
+        piece = para.strip()
+        # A single paragraph larger than a part is cut by words.
+        while len(words) > max_words:
+            if current:
+                chunks.append("\n\n".join(current))
+                current, size = [], 0
+            chunks.append(" ".join(words[:max_words]))
+            words = words[max_words:]
+            piece = " ".join(words)
+        if size + len(words) > max_words and current:
+            chunks.append("\n\n".join(current))
+            current, size = [], 0
+        if not words:
+            continue
+        current.append(piece)
+        size += len(words)
+    if current:
+        chunks.append("\n\n".join(current))
+    return chunks
+
+
+def _split_quota(total: int, weights: list[int]) -> list[int]:
+    """Share ``total`` cards across parts in proportion to their size (largest remainder)."""
+    if len(weights) == 1:
+        return [total]
+    whole = sum(weights)
+    raw = [total * w / whole for w in weights]
+    quotas = [int(r) for r in raw]
+    by_remainder = sorted(range(len(raw)), key=lambda i: raw[i] - quotas[i], reverse=True)
+    for i in by_remainder[: total - sum(quotas)]:
+        quotas[i] += 1
+    return quotas
 
 
 def _target_count(word_count: int) -> int:

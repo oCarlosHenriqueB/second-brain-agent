@@ -19,6 +19,8 @@ second-brain-agent/
 │   ├── pipeline.py # Orchestration: text → ProcessResult
 │   └── writer.py   # Output adapter interface + FileWriter + ObsidianWriter
 ├── ingestion/      # Input adapters — one file per source type
+│   ├── __init__.py # load(): routes by file extension
+│   ├── pdf.py      # PDF loader
 │   └── text.py     # Plain text loader
 ├── tools/                    # LLM integrations only — no business logic
 │   ├── base.py               # LLMProvider Protocol (SummarizeProvider, FlashcardProvider)
@@ -107,7 +109,7 @@ as the shared return type, avoiding circular imports between `tools/` modules.
 | V1 | MVP: text → summary + flashcards → Markdown files | ✅ Done |
 | V2 | `ObsidianWriter` — save outputs directly to Obsidian vault | ✅ Done |
 | — | Validation phase — daily use with real content | 🔄 In progress |
-| V3 | `ingestion/pdf.py` — PDF as input source | Planned (post-validation) |
+| V3 | `ingestion/pdf.py` — PDF as input source | ✅ Done |
 | V4 | `ingestion/youtube.py`, `ingestion/web.py` | Planned |
 | V5 | ChromaDB + semantic memory + connections between notes | Planned |
 
@@ -179,4 +181,31 @@ identical names.
 and adds a `[[link]]` from each note to the other. `FileWriter` keeps `summary.md` /
 `flashcards.md`. Writers expose `summary_path` / `flashcards_path` so the CLI prints
 the real destination without knowing the naming rule.
+
+### 2026-11 — PDF ingestion: routing function, not a BaseIngestion class
+**Context:** V3 adds the second loader (`ingestion/pdf.py`). Rule #2 said a
+`BaseIngestion` abstraction would only appear with a second loader.
+**Decision:** no class. Loaders stay plain functions with the same shape
+(`load(path, ...) -> str`), and `ingestion.load()` picks one by file extension
+(`.pdf` → `pdf.load`, anything else → `text.load`).
+**Why:** loaders hold no state and share no behaviour beyond the signature; a
+dispatch function gives the CLI a single entry point at a fraction of the code.
+Revisit when a loader needs configuration or a non-file source (V4: YouTube, web).
+**Details:** text comes from the PDF text layer via `pypdf`; hyphenated line breaks
+are joined and bare page-number lines dropped. Scanned PDFs raise a clear error
+(OCR out of scope). `--pages` uses 1-based ranges (`1-3,7`).
+
+### 2026-11 — Long texts are processed in parts inside the Ollama provider
+**Context:** PDFs easily exceed the 8k-token context of a local model.
+**Decision:** `tools/ollama_provider.py` splits texts over `OLLAMA_CHUNK_WORDS`
+(default 2,500 ≈ 4k tokens) on paragraph boundaries. The summary gets one section
+per part; the flashcard target is shared across parts in proportion to their size,
+and earlier questions are passed along to avoid repeats.
+**Why per-part sections instead of a final "summary of summaries":** it keeps the
+details of every part, costs one LLM call less, and a merge step with a 3B model
+tended to drop content.
+**Why in the provider:** the context limit belongs to the model. The pipeline and
+the Anthropic provider (200k context) are unchanged (Rule #5).
+**Trade-off:** a cut in the middle of a topic can confuse the model about that
+part; paragraph boundaries reduce but don't remove it.
 
