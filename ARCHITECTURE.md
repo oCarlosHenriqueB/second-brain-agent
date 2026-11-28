@@ -158,3 +158,16 @@ in `.env` next to `LLM_PROVIDER`. The pipeline is unchanged (Rule #3).
 `:`, `?`, `#` are replaced by `-`), so a topic can never create nested folders or
 write outside the vault. Frontmatter strings are JSON-quoted, which is valid YAML
 and survives quotes in topics or file names.
+
+### 2026-11 — Ollama prompts tuned for small local models
+**Context:** first real run with `llama3.2:1b` on a 111-word Portuguese text gave a
+one-sentence summary and 1–6 flashcards in English, with factual slips.
+The parser was fine; the model ignored "match the input language" and the requested count.
+**Decision:** inside `tools/ollama_provider.py` only — detect the language and write the
+prompt in it, request flashcards as JSON (Ollama `format` schema), lower the temperature,
+retry for missing cards, size cards and summary bullets to the text length, and
+recommend `llama3.2:3b`.
+**Why not in `core/`:** prompt and retry policy are provider details (Rule #5);
+the pipeline and other providers are unchanged.
+**Result (same text, 3B):** 3 bullets covering the whole text, 5 distinct cards in Portuguese.
+

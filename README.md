@@ -102,7 +102,8 @@ Select the provider via the `LLM_PROVIDER` environment variable:
 
 ```bash
 # Install from https://ollama.com/download
-ollama pull llama3.2:1b   # ~1.3GB, recommended for 8GB RAM
+ollama pull llama3.2:3b   # ~2GB, recommended (works on 8GB RAM)
+# llama3.2:1b (~1.3GB) also runs, but returns fewer cards and repeats ideas
 ```
 
 ---
@@ -113,7 +114,7 @@ ollama pull llama3.2:1b   # ~1.3GB, recommended for 8GB RAM
 
 ```bash
 export LLM_PROVIDER=ollama
-export OLLAMA_MODEL=llama3.2:1b
+export OLLAMA_MODEL=llama3.2:3b
 python3 -m cli.main --file artigo.txt --topic "RAG"
 ```
 
@@ -124,7 +125,7 @@ Set `OBSIDIAN_VAULT_PATH` and the agent saves directly to your vault:
 ```bash
 export OBSIDIAN_VAULT_PATH="/Users/yourname/Documents/MyVault"
 export LLM_PROVIDER=ollama
-export OLLAMA_MODEL=llama3.2:1b
+export OLLAMA_MODEL=llama3.2:3b
 python3 -m cli.main --file artigo.txt --topic "RAG"
 ```
 

@@ -34,6 +34,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 **Configuration**
 - `.env.example` — documented `OBSIDIAN_VAULT_PATH`, `LLM_PROVIDER`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`
 
+**Ollama output quality** (validation phase findings)
+- Prompts written in the input language (Portuguese or English, detected by stopwords) instead of "match the input language", which small models ignored
+- Flashcards requested as JSON via Ollama structured outputs; falls back to the `**Q:**/**A:**` format
+- Asks again (up to 2 times) for missing cards, listing existing questions to avoid repeats; duplicates are dropped
+- Card count also scales down for very short texts (~1 per 20 words, minimum 3) so cards aren't padded
+- Summary is a bullet list capped by text length (~1 bullet per 40 words, 3–12) and told to cover the whole text
+- Low temperature (0.2 / 0.3) and `num_ctx` 8192 (`OLLAMA_NUM_CTX`) so long texts are not silently truncated
+- Recommended model is now `llama3.2:3b`
+- `tests/test_ollama_provider.py` — provider tests with the HTTP call mocked
+
 ### Fixed
 - `ObsidianWriter` — quotes in topic or source no longer break the YAML frontmatter
 - `ObsidianWriter` — topics with `/`, `..` or other unsafe characters map to a single folder inside the vault

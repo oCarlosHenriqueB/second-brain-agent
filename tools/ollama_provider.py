@@ -6,10 +6,16 @@ Requires: Ollama running locally at http://localhost:11434.
 
 Setup:
     brew install ollama
-    ollama pull llama3.2       # ~2GB, recommended for M1
+    ollama pull llama3.2       # 3B, ~2GB — recommended (fits 8GB RAM)
     ollama serve               # starts the local server
 
 This module is selected when LLM_PROVIDER=ollama (default).
+
+Why the prompts look like this (validation phase, 2026-11):
+    Small local models ignore "match the input language" and often return fewer
+    cards than asked. So we detect the language ourselves and write the prompt in
+    it, ask for flashcards as JSON (Ollama structured outputs), use a low
+    temperature, and ask again for the missing cards when the model falls short.
 """
 
 from __future__ import annotations
@@ -30,26 +36,101 @@ DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
 _THRESHOLDS = [(1_500, 8), (5_000, 12)]
 _LONG_COUNT = 20
 
-SUMMARY_PROMPT = (
-    "You are a concise summarization assistant. "
-    "Return only the summary — no preamble, no commentary. "
-    "Preserve the key facts, main arguments, and important details. "
-    "Match the language of the input text.\n\n"
-    "Summarize the following text.\n\n---\n\n{text}"
-)
+# Ollama's default context window (2–4k tokens) silently truncates long inputs.
+_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
+_TIMEOUT_S = 300
+_MAX_EXTRA_ATTEMPTS = 2
 
-FLASHCARD_PROMPT = (
-    "You are a study-material expert. Generate exactly {count} flashcards "
-    "covering the most important concepts in the text below.\n"
-    "Rules:\n"
-    "- Each flashcard has a FRONT (question or term) and a BACK (answer or definition).\n"
-    "- Be concise: front ≤ 15 words, back ≤ 40 words.\n"
-    "- Prefer questions that test understanding, not just recall.\n"
-    "- Match the language of the input text.\n"
-    "- Output ONLY the flashcards in this exact format:\n\n"
-    "**Q:** <question>\n**A:** <answer>\n\n"
-    "---\n\n{text}"
-)
+# Very short texts can't support 8 good cards: ~1 card per 20 words, minimum 3.
+_WORDS_PER_CARD = 20
+_MIN_CARDS = 3
+
+# Summary size: ~1 bullet per 40 words, between 3 and 12 bullets.
+_WORDS_PER_BULLET = 40
+_MIN_BULLETS = 3
+_MAX_BULLETS = 12
+
+_STOPWORDS = {
+    "pt": {"o", "a", "os", "as", "de", "do", "da", "dos", "das", "em", "no", "na",
+           "um", "uma", "que", "é", "para", "com", "não", "por", "mais", "como",
+           "se", "ao", "ou", "seu", "sua", "são", "pode", "também"},
+    "en": {"the", "of", "and", "to", "in", "is", "that", "for", "it", "with", "as",
+           "on", "be", "by", "this", "are", "or", "an", "from", "can", "not", "which"},
+}
+
+PROMPTS = {
+    "pt": {
+        "summary": (
+            "Você é um assistente que faz resumos para estudo.\n"
+            "Resuma o texto abaixo em português do Brasil.\n"
+            "Regras:\n"
+            "- Cubra TODAS as ideias principais do texto, do início ao fim, não só o primeiro parágrafo.\n"
+            "- Escreva no máximo {bullets} tópicos (uma linha começando com '- ' por ideia).\n"
+            "- Reescreva com suas palavras e junte ideias relacionadas; não copie frases do texto.\n"
+            "- O resumo deve ser bem mais curto que o texto original.\n"
+            "- Use apenas informações do texto. Não invente nada.\n"
+            "- Responda somente com o resumo, sem introdução nem comentários.\n\n"
+            "Texto:\n---\n{text}\n---"
+        ),
+        "flashcards": (
+            "Você cria flashcards para estudo.\n"
+            "Crie exatamente {count} flashcards em português do Brasil sobre os conceitos "
+            "mais importantes do texto abaixo.\n"
+            "Regras:\n"
+            "- 'front': uma pergunta curta (até 15 palavras).\n"
+            "- 'back': a resposta (até 40 palavras), baseada apenas no texto.\n"
+            "- Prefira perguntas que testem entendimento, não só memorização.\n"
+            "- Cada flashcard deve cobrir uma ideia diferente.\n"
+            "{avoid}"
+            "Responda em JSON: {{\"cards\": [{{\"front\": \"...\", \"back\": \"...\"}}]}}\n\n"
+            "Texto:\n---\n{text}\n---"
+        ),
+        "avoid": "- NÃO repita estas perguntas, que já existem:\n{questions}\n",
+    },
+    "en": {
+        "summary": (
+            "You write study summaries.\n"
+            "Summarize the text below in English.\n"
+            "Rules:\n"
+            "- Cover ALL the main ideas, from beginning to end, not only the first paragraph.\n"
+            "- Write at most {bullets} bullet points (one line starting with '- ' per idea).\n"
+            "- Rephrase in your own words and merge related ideas; do not copy sentences.\n"
+            "- The summary must be much shorter than the original text.\n"
+            "- Use only information from the text. Do not invent anything.\n"
+            "- Reply with the summary only, no preamble or commentary.\n\n"
+            "Text:\n---\n{text}\n---"
+        ),
+        "flashcards": (
+            "You create study flashcards.\n"
+            "Create exactly {count} flashcards in English about the most important "
+            "concepts in the text below.\n"
+            "Rules:\n"
+            "- 'front': a short question (up to 15 words).\n"
+            "- 'back': the answer (up to 40 words), based only on the text.\n"
+            "- Prefer questions that test understanding, not just recall.\n"
+            "- Each flashcard must cover a different idea.\n"
+            "{avoid}"
+            "Reply in JSON: {{\"cards\": [{{\"front\": \"...\", \"back\": \"...\"}}]}}\n\n"
+            "Text:\n---\n{text}\n---"
+        ),
+        "avoid": "- Do NOT repeat these questions, which already exist:\n{questions}\n",
+    },
+}
+
+FLASHCARD_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "cards": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"front": {"type": "string"}, "back": {"type": "string"}},
+                "required": ["front", "back"],
+            },
+        }
+    },
+    "required": ["cards"],
+}
 
 
 # ── Summarize ──────────────────────────────────────────────────────────────────
@@ -59,8 +140,9 @@ def summarize(text: str) -> str:
     if not text or not text.strip():
         raise ValueError("Input text must not be empty.")
 
-    prompt = SUMMARY_PROMPT.format(text=text)
-    return _call_ollama(prompt).strip()
+    lang = _detect_language(text)
+    prompt = PROMPTS[lang]["summary"].format(text=text, bullets=_max_bullets(len(text.split())))
+    return _call_ollama(prompt, temperature=0.2).strip()
 
 
 # ── Flashcards ─────────────────────────────────────────────────────────────────
@@ -72,36 +154,55 @@ def generate_flashcards(text: str) -> tuple[list[Flashcard], str]:
 
     word_count = len(text.split())
     target_count = _target_count(word_count)
+    lang = _detect_language(text)
 
-    prompt = FLASHCARD_PROMPT.format(count=target_count, text=text)
-    raw = _call_ollama(prompt).strip()
+    cards: list[Flashcard] = []
+    for _ in range(1 + _MAX_EXTRA_ATTEMPTS):
+        missing = target_count - len(cards)
+        if missing <= 0:
+            break
+        prompt = _flashcard_prompt(text, missing, lang, existing=cards)
+        raw = _call_ollama(prompt, temperature=0.3, schema=FLASHCARD_SCHEMA)
+        cards = _merge_unique(cards, _parse_cards(raw))
 
-    cards = _parse_markdown(raw)
+    cards = cards[:target_count]
     return cards, _format_markdown(cards, word_count, target_count)
+
+
+def _flashcard_prompt(text: str, count: int, lang: str, existing: list[Flashcard]) -> str:
+    templates = PROMPTS[lang]
+    avoid = ""
+    if existing:
+        questions = "\n".join(f"  - {c.front}" for c in existing)
+        avoid = templates["avoid"].format(questions=questions)
+    return templates["flashcards"].format(count=count, text=text, avoid=avoid)
 
 
 # ── Ollama HTTP client ─────────────────────────────────────────────────────────
 
-def _call_ollama(prompt: str) -> str:
+def _call_ollama(prompt: str, *, temperature: float, schema: dict | None = None) -> str:
     """Send a prompt to the Ollama /api/generate endpoint and return the response."""
     url = f"{OLLAMA_BASE_URL}/api/generate"
-    payload = json.dumps({
+    body: dict = {
         "model": DEFAULT_MODEL,
         "prompt": prompt,
         "stream": False,
-    }).encode("utf-8")
+        "options": {"temperature": temperature, "num_ctx": _NUM_CTX},
+    }
+    if schema is not None:
+        body["format"] = schema
 
     req = urllib.request.Request(
         url,
-        data=payload,
+        data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-            return body.get("response", "")
+        with urllib.request.urlopen(req, timeout=_TIMEOUT_S) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            return data.get("response", "")
     except HTTPError as e:
         detail = e.read().decode("utf-8", errors="replace")
         raise RuntimeError(
@@ -118,11 +219,55 @@ def _call_ollama(prompt: str) -> str:
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
+def _detect_language(text: str) -> str:
+    """Return 'pt' or 'en' by counting common stopwords. Defaults to 'pt' on ties."""
+    words = re.findall(r"[a-zà-ú]+", text.lower())
+    scores = {lang: sum(w in stop for w in words) for lang, stop in _STOPWORDS.items()}
+    return "en" if scores["en"] > scores["pt"] else "pt"
+
+
 def _target_count(word_count: int) -> int:
     for threshold, count in _THRESHOLDS:
         if word_count < threshold:
-            return count
+            return min(count, max(_MIN_CARDS, word_count // _WORDS_PER_CARD))
     return _LONG_COUNT
+
+
+def _max_bullets(word_count: int) -> int:
+    return max(_MIN_BULLETS, min(_MAX_BULLETS, word_count // _WORDS_PER_BULLET))
+
+
+def _parse_cards(raw: str) -> list[Flashcard]:
+    """Parse the JSON reply; fall back to the **Q:**/**A:** format if it isn't JSON."""
+    try:
+        data = json.loads(raw)
+        items = data.get("cards", []) if isinstance(data, dict) else []
+        cards = [
+            Flashcard(front=str(item["front"]), back=str(item["back"]))
+            for item in items
+            if isinstance(item, dict) and item.get("front") and item.get("back")
+        ]
+        if cards:
+            return cards
+    except (json.JSONDecodeError, KeyError, TypeError):
+        pass
+    return _parse_markdown(raw)
+
+
+def _merge_unique(existing: list[Flashcard], new: list[Flashcard]) -> list[Flashcard]:
+    """Append cards whose question isn't already present (case/space-insensitive)."""
+    seen = {_normalize(c.front) for c in existing}
+    merged = list(existing)
+    for card in new:
+        key = _normalize(card.front)
+        if key and key not in seen:
+            seen.add(key)
+            merged.append(card)
+    return merged
+
+
+def _normalize(question: str) -> str:
+    return " ".join(question.lower().split()).rstrip("?").strip()
 
 
 def _parse_markdown(raw: str) -> list[Flashcard]:
