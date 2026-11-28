@@ -86,7 +86,6 @@ def main(
         console.print(f"[dim]Writer: ObsidianWriter → {dest}[/dim]\n")
     else:
         writer = FileWriter(output_dir=output_dir)
-        dest = f"{output_dir}/"
 
     with Progress(
         SpinnerColumn(),
@@ -98,8 +97,8 @@ def main(
         result = run(text=text, topic=topic, writer=writer, source=str(file))
         progress.remove_task(task)
 
-    console.print(f"[green]✓[/green] Summary saved    → {dest}summary.md")
-    console.print(f"[green]✓[/green] Flashcards saved → {dest}flashcards.md")
+    console.print(f"[green]✓[/green] Summary saved    → {writer.summary_path}")
+    console.print(f"[green]✓[/green] Flashcards saved → {writer.flashcards_path}")
     console.print(
         f"\n[bold green]Done.[/bold green] "
         f"{result.summary.word_count} words in summary · "

@@ -12,7 +12,8 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 **ObsidianWriter**
 - `core/writer.py` — new `ObsidianWriter` class implementing `BaseWriter`
-- Saves outputs directly into an Obsidian vault under `{vault}/{topic}/`
+- Saves outputs directly into an Obsidian vault as `{vault}/{topic}/{topic} — Resumo.md` and `{topic} — Flashcards.md`
+- Note names carry the topic so they stay distinct in Obsidian's quick switcher, search and `[[links]]`; each note links to the other
 - Generates YAML frontmatter in each file: `title`, `date`, `tags`, `source`
 - Activated automatically when `OBSIDIAN_VAULT_PATH` is set in the environment
 

@@ -70,5 +70,5 @@ class TestCliRun:
 
         assert result.exit_code == 0, result.output
         assert "Provider: mock" in result.output
-        assert (vault / "IA" / "summary.md").is_file()
-        assert (vault / "IA" / "flashcards.md").is_file()
+        assert (vault / "IA" / "IA — Resumo.md").is_file()
+        assert (vault / "IA" / "IA — Flashcards.md").is_file()

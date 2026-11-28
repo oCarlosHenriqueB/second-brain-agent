@@ -10,7 +10,7 @@ Rules (ARCHITECTURE.md):
 
 Writers:
     FileWriter      → outputs/summary.md + outputs/flashcards.md
-    ObsidianWriter  → {vault}/{topic}/summary.md + {vault}/{topic}/flashcards.md
+    ObsidianWriter  → {vault}/{topic}/{topic} — Resumo.md + {vault}/{topic}/{topic} — Flashcards.md
 """
 
 from __future__ import annotations
@@ -56,6 +56,8 @@ class FileWriter(BaseWriter):
 
     def __init__(self, output_dir: str | Path = "outputs") -> None:
         self.output_dir = Path(output_dir)
+        self.summary_path = self.output_dir / "summary.md"
+        self.flashcards_path = self.output_dir / "flashcards.md"
 
     def write(self, result: ProcessResult) -> None:
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -69,7 +71,7 @@ class FileWriter(BaseWriter):
             "---\n\n"
             f"{result.summary.text}\n"
         )
-        (self.output_dir / "summary.md").write_text(content, encoding="utf-8")
+        self.summary_path.write_text(content, encoding="utf-8")
 
     def _write_flashcards(self, result: ProcessResult) -> None:
         content = (
@@ -78,7 +80,7 @@ class FileWriter(BaseWriter):
             "---\n\n"
             f"{result.flashcards.markdown}\n"
         )
-        (self.output_dir / "flashcards.md").write_text(content, encoding="utf-8")
+        self.flashcards_path.write_text(content, encoding="utf-8")
 
 
 class ObsidianWriter(BaseWriter):
@@ -86,15 +88,22 @@ class ObsidianWriter(BaseWriter):
     Writes summary and flashcards as Markdown files directly into an Obsidian vault.
 
     Output structure:
-        {vault_path}/{topic}/summary.md
-        {vault_path}/{topic}/flashcards.md
+        {vault_path}/{topic}/{topic} — Resumo.md
+        {vault_path}/{topic}/{topic} — Flashcards.md
 
-    Each file includes YAML frontmatter compatible with Obsidian's metadata panel.
+    File names carry the topic so notes stay distinct in Obsidian's quick switcher,
+    search and [[links]]. Each note links to the other and has YAML frontmatter
+    compatible with Obsidian's metadata panel.
     Configure via OBSIDIAN_VAULT_PATH in .env.
     """
 
     def __init__(self, vault_path: str | Path, topic: str) -> None:
-        self.note_dir = Path(vault_path) / _safe_folder_name(topic)
+        name = _safe_folder_name(topic)
+        self.note_dir = Path(vault_path) / name
+        self.summary_name = f"{name} — Resumo"
+        self.flashcards_name = f"{name} — Flashcards"
+        self.summary_path = self.note_dir / f"{self.summary_name}.md"
+        self.flashcards_path = self.note_dir / f"{self.flashcards_name}.md"
 
     def write(self, result: ProcessResult) -> None:
         self.note_dir.mkdir(parents=True, exist_ok=True)
@@ -115,18 +124,20 @@ class ObsidianWriter(BaseWriter):
 
     def _write_summary(self, result: ProcessResult) -> None:
         frontmatter = self._frontmatter(
-            title=f"Summary — {result.topic}",
+            title=f"{result.topic} — Resumo",
             tags=["second-brain", "summary"],
             result=result,
         )
-        content = frontmatter + result.summary.text + "\n"
-        (self.note_dir / "summary.md").write_text(content, encoding="utf-8")
+        link = f"\n\n---\nFlashcards: [[{self.flashcards_name}]]\n"
+        content = frontmatter + result.summary.text + link
+        self.summary_path.write_text(content, encoding="utf-8")
 
     def _write_flashcards(self, result: ProcessResult) -> None:
         frontmatter = self._frontmatter(
-            title=f"Flashcards — {result.topic}",
+            title=f"{result.topic} — Flashcards",
             tags=["second-brain", "flashcards"],
             result=result,
         )
-        content = frontmatter + result.flashcards.markdown + "\n"
-        (self.note_dir / "flashcards.md").write_text(content, encoding="utf-8")
+        link = f"\n\n---\nResumo: [[{self.summary_name}]]\n"
+        content = frontmatter + result.flashcards.markdown + link
+        self.flashcards_path.write_text(content, encoding="utf-8")

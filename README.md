@@ -136,14 +136,14 @@ Creates in your vault:
 ```
 MyVault/
 └── RAG/
-    ├── summary.md      ← with YAML frontmatter
-    └── flashcards.md   ← with YAML frontmatter
+    ├── RAG — Resumo.md      ← YAML frontmatter + link to the flashcards
+    └── RAG — Flashcards.md  ← YAML frontmatter + link to the summary
 ```
 
 Each file includes:
 ```yaml
 ---
-title: "Summary — RAG"
+title: "RAG — Resumo"
 date: 2026-06-06
 tags: ["second-brain", "summary"]
 source: "artigo.txt"

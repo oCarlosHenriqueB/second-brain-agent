@@ -171,3 +171,12 @@ recommend `llama3.2:3b`.
 the pipeline and other providers are unchanged.
 **Result (same text, 3B):** 3 bullets covering the whole text, 5 distinct cards in Portuguese.
 
+### 2026-11 — Obsidian note names include the topic
+**Context:** first run in a real vault. Every topic produced `summary.md` and
+`flashcards.md`, so the quick switcher, search and `[[links]]` would list many
+identical names.
+**Decision:** `ObsidianWriter` writes `{topic} — Resumo.md` and `{topic} — Flashcards.md`
+and adds a `[[link]]` from each note to the other. `FileWriter` keeps `summary.md` /
+`flashcards.md`. Writers expose `summary_path` / `flashcards_path` so the CLI prints
+the real destination without knowing the naming rule.
+
