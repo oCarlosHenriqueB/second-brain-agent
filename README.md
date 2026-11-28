@@ -134,23 +134,42 @@ export OLLAMA_MODEL=llama3.2:3b
 python3 -m cli.main --file artigo.txt --topic "RAG"
 ```
 
-Creates in your vault:
+Everything the agent writes goes into an **AI area** (`IA/` by default), kept apart from
+your own notes — the AI is the librarian, not the author of your second brain:
 ```
 MyVault/
-└── RAG/
-    ├── RAG — Resumo.md      ← YAML frontmatter + link to the flashcards
-    └── RAG — Flashcards.md  ← YAML frontmatter + link to the summary
+├── (your notes — never touched)
+└── IA/
+    ├── raw/
+    │   └── artigo.txt              ← original, copied once, never edited
+    ├── wiki/
+    │   ├── Índice.md               ← every topic, newest first (regenerated each run)
+    │   └── RAG/
+    │       ├── RAG — Resumo.md     ← summary + "O que eu entendi" (yours)
+    │       └── RAG — Flashcards.md
+    └── Fila de revisão.base        ← Obsidian Base: notes still "a-revisar"
 ```
 
-Each file includes:
+Each note includes:
 ```yaml
 ---
 title: "RAG — Resumo"
-date: 2026-06-06
+tema: "RAG"
+date: 2026-11-28
 tags: ["second-brain", "summary"]
+autor: ia
+status: a-revisar
 source: "artigo.txt"
+original: "[[IA/raw/artigo.txt]]"
 ---
 ```
+
+**Review loop:** read the summary, write what you understood under **O que eu entendi**,
+study the flashcards, then change `status` to `revisado` — the note leaves the review
+queue and the index shows ✅. Reprocessing a topic refreshes the AI part, keeps your
+section and sets the status back to `a-revisar`.
+
+Set `OBSIDIAN_AI_FOLDER` to use another folder name.
 
 ### PDF input
 

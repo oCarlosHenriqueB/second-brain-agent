@@ -44,7 +44,7 @@ cli/  ──►  core/pipeline  ──►  tools/
                 ├──►  core/models
                 └──►  core/writer (BaseWriter)
                             └──►  FileWriter
-                                  ObsidianWriter
+                                  ObsidianWriter (IA/raw + IA/wiki)
 
 ingestion/  ──►  cli/  (text loaded before pipeline is called)
 ```
@@ -208,4 +208,21 @@ tended to drop content.
 the Anthropic provider (200k context) are unchanged (Rule #5).
 **Trade-off:** a cut in the middle of a topic can confuse the model about that
 part; paragraph boundaries reduce but don't remove it.
+
+### 2026-11 — AI area in the vault: raw/ + wiki/, review status
+**Context:** five reference videos on "second brain + AI" agreed on one point and
+disagreed on another. Agreed: keep sources (`raw/`) apart from what the AI writes
+(`wiki/`), Karpathy-style. Disagreed: whether the AI should write your notes at all.
+The strongest argument: AI-written summaries in your own notes create a false sense
+of learning — the processing step has to be yours.
+**Decision:** `ObsidianWriter` writes only inside `{vault}/IA/` (`OBSIDIAN_AI_FOLDER`).
+Originals are copied to `IA/raw/` and never edited. Notes carry `autor: ia` and
+`status: a-revisar`; the summary has an **O que eu entendi** section that the agent
+never overwrites. Reprocessing refreshes the AI text and resets the status.
+**Navigation without an LLM:** `Índice.md` (rebuilt every run, so never stale) and
+`Fila de revisão.base` (an Obsidian Base filtered by status — created once, since the
+user may customise its views). Both are deterministic, instant and free.
+**Why not a separate vault:** links between the user's notes and the AI's wiki only
+work inside one vault; a folder boundary is enough.
+**Trade-off:** notes created before this change stay at the vault root and must be moved.
 

@@ -27,7 +27,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - `tests/pdf_factory.py` — builds small PDFs on the fly (no binary fixtures)
 - Chunking tests in `tests/test_ollama_provider.py`; PDF + `--pages` CLI tests
 
+**AI area in the Obsidian vault**
+- Notes go to `{vault}/IA/wiki/<Tema>/` instead of the vault root; the user's own notes are never touched
+- Originals are copied once to `{vault}/IA/raw/` (same file stored once, name clashes get `-2`) and linked from both notes
+- Frontmatter adds `tema`, `autor: ia`, `status: a-revisar`, `original`
+- Summary ends with an **O que eu entendi** section for the user; it survives reprocessing
+- `IA/wiki/Índice.md` — every topic, newest first, with status and source; rebuilt on each run
+- `IA/Fila de revisão.base` — Obsidian Base listing notes still `a-revisar`; created once, never overwritten
+- `OBSIDIAN_AI_FOLDER` to rename the area (default `IA`)
+
 ### Changed
+- Obsidian output moved from `{vault}/<Tema>/` to `{vault}/IA/wiki/<Tema>/`
 - `source` in note frontmatter is the file name (plus pages, when given) instead of the full path
 
 ---

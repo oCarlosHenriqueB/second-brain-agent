@@ -86,9 +86,13 @@ def main(
 
     vault_path = os.getenv("OBSIDIAN_VAULT_PATH")
     if vault_path:
-        writer = ObsidianWriter(vault_path=vault_path, topic=topic)
-        dest = f"{writer.note_dir}/"
-        console.print(f"[dim]Writer: ObsidianWriter → {dest}[/dim]\n")
+        writer = ObsidianWriter(
+            vault_path=vault_path,
+            topic=topic,
+            source_file=file,
+            ai_folder=os.getenv("OBSIDIAN_AI_FOLDER", "IA"),
+        )
+        console.print(f"[dim]Writer: ObsidianWriter → {writer.note_dir}/[/dim]\n")
     else:
         writer = FileWriter(output_dir=output_dir)
 
@@ -104,6 +108,11 @@ def main(
 
     console.print(f"[green]✓[/green] Summary saved    → {writer.summary_path}")
     console.print(f"[green]✓[/green] Flashcards saved → {writer.flashcards_path}")
+    if isinstance(writer, ObsidianWriter):
+        if writer.raw_path:
+            console.print(f"[green]✓[/green] Original kept  → {writer.raw_path}")
+        console.print(f"[green]✓[/green] Index updated  → {writer.index_path}")
+        console.print(f"[dim]Review queue: {writer.review_base_path}[/dim]")
     console.print(
         f"\n[bold green]Done.[/bold green] "
         f"{result.summary.word_count} words in summary · "

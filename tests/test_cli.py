@@ -70,8 +70,13 @@ class TestCliRun:
 
         assert result.exit_code == 0, result.output
         assert "Provider: mock" in result.output
-        assert (vault / "IA" / "IA — Resumo.md").is_file()
-        assert (vault / "IA" / "IA — Flashcards.md").is_file()
+        wiki = vault / "IA" / "wiki"
+        assert (wiki / "IA" / "IA — Resumo.md").is_file()
+        assert (wiki / "IA" / "IA — Flashcards.md").is_file()
+        assert (vault / "IA" / "raw" / "in.txt").is_file()
+        assert (wiki / "Índice.md").is_file()
+        assert (vault / "IA" / "Fila de revisão.base").is_file()
+        assert "Original kept" in result.output
 
     def test_pdf_with_pages(self, tmp_path, monkeypatch):
         from tests.pdf_factory import make_pdf
