@@ -43,8 +43,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - Low temperature (0.2 / 0.3) and `num_ctx` 8192 (`OLLAMA_NUM_CTX`) so long texts are not silently truncated
 - Recommended model is now `llama3.2:3b`
 - `tests/test_ollama_provider.py` — provider tests with the HTTP call mocked
+- `tests/test_cli.py` — `.env` loading, precedence, and an end-to-end CLI run
 
 ### Fixed
+- CLI now loads `.env` from the project root (it was documented but never read); shell variables still win. The run shows the active provider/model and whether `.env` was found
 - `ObsidianWriter` — quotes in topic or source no longer break the YAML frontmatter
 - `ObsidianWriter` — topics with `/`, `..` or other unsafe characters map to a single folder inside the vault
 - `core/models.Flashcard` — added `to_markdown()` method and whitespace stripping in `__init__`

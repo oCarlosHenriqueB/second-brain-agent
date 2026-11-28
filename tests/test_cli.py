@@ -1,0 +1,74 @@
+"""
+tests/test_cli.py
+
+Tests for cli/main.py: .env loading and end-to-end runs with the mock provider.
+All files live in pytest's tmp_path; the real project .env is never read.
+"""
+
+from __future__ import annotations
+
+import os
+
+import pytest
+from typer.testing import CliRunner
+
+from cli import main as cli
+
+ENV_KEYS = ("LLM_PROVIDER", "OLLAMA_MODEL", "OBSIDIAN_VAULT_PATH")
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    """Start without these variables and remove whatever load_env() set."""
+    for key in ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    yield
+    for key in ENV_KEYS:
+        os.environ.pop(key, None)
+
+
+# ── load_env ───────────────────────────────────────────────────────────────────
+
+class TestLoadEnv:
+    def test_loads_values_from_file(self, tmp_path, monkeypatch):
+        env = tmp_path / ".env"
+        env.write_text("LLM_PROVIDER=mock\nOLLAMA_MODEL=llama3.2:3b\n")
+
+        assert cli.load_env(env) is True
+        assert os.environ["LLM_PROVIDER"] == "mock"
+        assert os.environ["OLLAMA_MODEL"] == "llama3.2:3b"
+
+    def test_shell_variables_win_over_file(self, tmp_path, monkeypatch):
+        env = tmp_path / ".env"
+        env.write_text("LLM_PROVIDER=ollama\n")
+        monkeypatch.setenv("LLM_PROVIDER", "mock")
+
+        cli.load_env(env)
+        assert os.environ["LLM_PROVIDER"] == "mock"
+
+    def test_missing_file_is_fine(self, tmp_path):
+        assert cli.load_env(tmp_path / "nope.env") is False
+
+    def test_default_path_is_project_root(self):
+        assert cli.ENV_FILE.name == ".env"
+        assert (cli.ENV_FILE.parent / "cli" / "main.py").is_file()
+
+
+# ── End to end ─────────────────────────────────────────────────────────────────
+
+class TestCliRun:
+    def test_env_file_selects_provider_and_vault(self, tmp_path, monkeypatch):
+        vault = tmp_path / "vault"
+        env = tmp_path / ".env"
+        env.write_text(f"LLM_PROVIDER=mock\nOBSIDIAN_VAULT_PATH={vault}\n")
+        monkeypatch.setattr(cli, "ENV_FILE", env)
+
+        source = tmp_path / "in.txt"
+        source.write_text("Um texto curto sobre agentes de IA e memória.")
+
+        result = CliRunner().invoke(cli.app, ["--file", str(source), "--topic", "IA"])
+
+        assert result.exit_code == 0, result.output
+        assert "Provider: mock" in result.output
+        assert (vault / "IA" / "summary.md").is_file()
+        assert (vault / "IA" / "flashcards.md").is_file()

@@ -86,6 +86,9 @@ cp .env.example .env
 # Edit .env — set LLM_PROVIDER and credentials
 ```
 
+The CLI reads `.env` from the project root automatically. Variables exported in the
+shell take precedence, so `LLM_PROVIDER=mock python3 -m cli.main ...` still overrides it.
+
 ---
 
 ## LLM Providers

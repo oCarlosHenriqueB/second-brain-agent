@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 
 import typer
+from dotenv import load_dotenv
 from rich.console import Console
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
@@ -30,6 +31,23 @@ from ingestion.text import load
 app = typer.Typer(add_completion=False)
 console = Console()
 
+# .env at the project root, so it is found no matter where the CLI is run from.
+ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+
+
+def load_env(env_file: Path | None = None) -> bool:
+    """
+    Load settings from ``env_file`` into the environment.
+
+    Variables already exported in the shell win over the file, so a one-off
+    ``LLM_PROVIDER=mock python -m cli.main ...`` still works.
+    Returns True if the file existed.
+
+    Must run before providers are imported: tools/ollama_provider.py reads
+    OLLAMA_MODEL etc. at import time (the routers import it lazily inside run()).
+    """
+    return load_dotenv(env_file or ENV_FILE, override=False)
+
 
 @app.command()
 def main(
@@ -40,6 +58,8 @@ def main(
     """
     Process a text file and generate a summary and flashcards.
     """
+    env_loaded = load_env()
+
     console.print(Panel(
         f"[bold]Second Brain Agent[/bold]\n"
         f"Topic: [cyan]{topic}[/cyan]  |  File: [cyan]{file}[/cyan]"
@@ -52,7 +72,12 @@ def main(
         raise typer.Exit(code=1)
 
     word_count = len(text.split())
-    console.print(f"[dim]Loaded {word_count:,} words from {file}[/dim]\n")
+    console.print(f"[dim]Loaded {word_count:,} words from {file}[/dim]")
+
+    provider = os.getenv("LLM_PROVIDER", "ollama").lower()
+    model = f" ({os.getenv('OLLAMA_MODEL', 'llama3.2')})" if provider == "ollama" else ""
+    env_note = ".env" if env_loaded else "no .env — using shell variables"
+    console.print(f"[dim]Provider: {provider}{model} · {env_note}[/dim]\n")
 
     vault_path = os.getenv("OBSIDIAN_VAULT_PATH")
     if vault_path:
