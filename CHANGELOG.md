@@ -6,6 +6,23 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [3.1.0] — 2026-11-28
+
+### Added
+- `--inbox` / `-i` — processes every file in `{vault}/IA/raw/` that no summary links to yet (`find_unprocessed` in `core/writer.py`); oldest first, subfolders included, hidden and unsupported files skipped
+- One failing file (e.g. scanned PDF) is reported and doesn't stop the rest; it stays in the inbox for the next run
+- Topic from a Markdown `title` frontmatter (Obsidian Web Clipper) or from the file name; `--topic` is now optional for `--file` too
+- `.md` inputs: leading YAML frontmatter is removed before the text reaches the model
+- `tests/test_inbox.py`
+
+### Changed
+- Folder/note names turn `": "` into `" - "` ("Agentes de IA: o ciclo" → "Agentes de IA - o ciclo")
+
+### Fixed
+- Flashcard de-duplication dropped distinct questions that all mention the topic ("O que é um agente de IA?" swallowed "Qual é o papel do LLM em um agente de IA?"): the "contained question" rule now needs 3+ content words. Same 111-word text: 5 cards again (was 1)
+
+---
+
 ## [3.0.0] — 2026-11-28
 
 ### Added
@@ -29,7 +46,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 **Output quality (Ollama)** — from a real 4,500-word run that gave 5–9 of 12 cards
 - Flashcards are generated from ~700-word windows (`OLLAMA_CARD_WINDOW_WORDS`) instead of 2,500-word parts, so the model stays on specific content; each window asks for one extra card and a shortfall moves on to the next window
-- Rephrased questions count as repeats ("O que é a diferença entre X e Y?" ≈ "Diferença entre X e Y?"; a question contained in another) — word-overlap similarity with simple 6-letter stems
+- Rephrased questions count as repeats ("O que é a diferença entre X e Y?" ≈ "Diferença entre X e Y?") — word-overlap similarity with simple 6-letter stems
 - Repeated or rephrased summary bullets are dropped, as are blank lines between bullets
 - Default model is `llama3.2:3b` (the bare `llama3.2` tag may not be installed)
 

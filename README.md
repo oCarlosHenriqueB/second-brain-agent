@@ -171,6 +171,20 @@ section and sets the status back to `a-revisar`.
 
 Set `OBSIDIAN_AI_FOLDER` to use another folder name.
 
+### Inbox
+
+Drop files into `{vault}/IA/raw/` — PDFs, `.txt`, or articles saved with the
+[Obsidian Web Clipper](https://obsidian.md/clipper) — and process everything new at once:
+
+```bash
+python3 -m cli.main --inbox
+```
+
+- A file counts as processed once a summary links to it (`original:` in its frontmatter), so running `--inbox` again only picks up what's new. Files that fail (e.g. a scanned PDF) are reported and retried on the next run.
+- Topic: the `title` from a Markdown frontmatter (the Web Clipper writes one), otherwise the file name (`revolucao-industrial.pdf` → "Revolucao industrial").
+- The frontmatter of `.md` files is not sent to the model.
+- **Web Clipper setup:** in the extension's settings, set the note location to `IA/raw` so clipped articles land in the inbox.
+
 ### PDF input
 
 ```bash
@@ -186,8 +200,9 @@ python3 -m cli.main --file apostila.pdf --topic "Fotossíntese" --pages 12-18
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--file`, `-f` | Input file: `.pdf`, `.txt` or `.md` | required |
-| `--topic`, `-t` | Label used in output headers | `"Unknown"` |
+| `--file`, `-f` | Input file: `.pdf`, `.txt` or `.md` | required unless `--inbox` |
+| `--inbox`, `-i` | Process every new file in `{vault}/IA/raw/` | off |
+| `--topic`, `-t` | Topic: folder and note names | from the file name |
 | `--output-dir`, `-o` | Output directory (FileWriter only) | `outputs/` |
 | `--pages`, `-p` | PDF only: pages to read, e.g. `1-10` or `1-3,7` | all pages |
 

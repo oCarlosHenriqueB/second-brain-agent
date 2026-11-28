@@ -391,13 +391,14 @@ def _content_words(text: str) -> set[str]:
 def _similar(a: set[str], b: set[str]) -> float:
     """
     How much two word sets overlap, 0–1. Jaccard similarity, except that a set
-    of 2+ words fully contained in the other counts as the same idea
-    ("O que é o segundo cérebro?" ⊂ "O que é um segundo cérebro em relação ao Obsidian?").
+    of 3+ words fully contained in the other counts as the same idea.
+    Not for 2 words: in a text about "agentes de IA" almost every question
+    contains {agente, ia}, and treating those as repeats dropped real cards.
     """
     if not a or not b:
         return 0.0
     shared = len(a & b)
-    if shared == min(len(a), len(b)) >= 2:
+    if shared == min(len(a), len(b)) >= 3:
         return 1.0
     return shared / len(a | b)
 

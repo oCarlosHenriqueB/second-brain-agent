@@ -94,7 +94,8 @@ class TestLayout:
         [
             ("IA/ML", "IA-ML"),
             ("../fora", "-fora"),
-            ("C++: básico?", "C++- básico-"),
+            ("C++: básico?", "C++ - básico-"),
+            ("Agentes de IA: o ciclo", "Agentes de IA - o ciclo"),
             ("   ", "Unknown"),
             ("..", "Unknown"),
         ],

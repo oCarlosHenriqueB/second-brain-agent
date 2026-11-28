@@ -242,3 +242,15 @@ prompt tokens in total and steer the model to details it used to skip.
 **Summary parts stay at 2,500 words:** the summary needs the wider view; only its
 repeated bullets are filtered.
 
+### 2026-11 — Inbox: "processed" is derived from the notes, not stored
+**Decision:** `--inbox` processes files in `IA/raw/` that no summary links to via its
+`original:` frontmatter. No state file, no "processed" folder.
+**Why:** the notes are already the record. Deleting a topic's notes makes its source
+pending again; a failed file simply stays pending. Nothing can drift out of sync.
+**Topic naming:** Markdown `title` frontmatter first (Obsidian Web Clipper sets it),
+then the file name. The Web Clipper replaces a dedicated web loader for now (V4):
+point its save location at `IA/raw`.
+**Lesson from testing:** the "contained question" de-dup rule (2+ words) looked right on
+one transcript and wiped out cards on another, where every question mentions the topic.
+It now needs 3+ content words; a rare repeat is cheaper than a lost card.
+

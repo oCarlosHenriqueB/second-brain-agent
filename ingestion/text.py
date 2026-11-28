@@ -16,6 +16,8 @@ from pathlib import Path
 def load(path: str | Path) -> str:
     """
     Read a plain text file and return its content.
+    For Markdown, a leading YAML frontmatter block (e.g. from Obsidian Web
+    Clipper: title, source URL, tags) is removed — it is metadata, not content.
 
     Args:
         path: Path to the .txt file.
@@ -33,8 +35,23 @@ def load(path: str | Path) -> str:
         raise FileNotFoundError(f"File not found: {path}")
 
     content = path.read_text(encoding="utf-8")
+    if path.suffix.lower() == ".md":
+        content = strip_frontmatter(content)
 
     if not content.strip():
         raise ValueError(f"File is empty: {path}")
 
     return content
+
+
+def strip_frontmatter(text: str) -> str:
+    """Remove a leading '---' YAML block, if the text starts with one."""
+    if not text.startswith("---"):
+        return text
+    lines = text.splitlines(keepends=True)
+    if lines[0].strip() != "---":
+        return text
+    for i, line in enumerate(lines[1:], start=1):
+        if line.strip() == "---":
+            return "".join(lines[i + 1:]).lstrip("\n")
+    return text  # no closing marker: leave untouched

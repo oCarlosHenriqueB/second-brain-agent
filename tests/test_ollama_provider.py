@@ -258,7 +258,7 @@ class TestNearDuplicates:
         ("O que é a diferença entre o seu cérebro e a IA?", "Diferença entre o seu cérebro e a IA?"),
         ("O que é a memória entre sessões?", "O que é a memória entre sessões no Cloud Code?"),
         ("Qual é o papel do LLM?", "Qual o papel do LLM"),
-        ("O que é o segundo cérebro?", "O que é um segundo cérebro em relação ao Obsidian?"),
+        ("Como funciona a memória entre sessões?", "Como funciona a memória entre sessões no Claude?"),
     ])
     def test_rephrased_question_is_a_repeat(self, first, second):
         merged = op._merge_unique([Flashcard(first, "x")], [Flashcard(second, "y")])
@@ -269,6 +269,9 @@ class TestNearDuplicates:
         ("O que é a fase clara?", "O que é a fase escura?"),
         ("Pergunta 1?", "Pergunta 2?"),
         ("O que é o Obsidian?", "Como o Obsidian organiza pastas?"),  # one shared word is not enough
+        # topic words in every question must not make them repeats (regression)
+        ("O que é um agente de IA?", "Qual é a diferença entre um agente de IA e um chatbot?"),
+        ("O que é um agente de IA?", "Qual é o papel do LLM em um agente de IA?"),
     ])
     def test_different_questions_are_kept(self, first, second):
         merged = op._merge_unique([Flashcard(first, "x")], [Flashcard(second, "y")])

@@ -31,7 +31,8 @@ _UNSAFE_PATH_CHARS = re.compile(r'[\\/:*?"<>|#^\[\]]')
 
 def _safe_folder_name(topic: str) -> str:
     """Turn a topic into a single, safe folder name (no nesting, no traversal)."""
-    name = _UNSAFE_PATH_CHARS.sub("-", topic).strip().strip(".").strip()
+    name = re.sub(r"\s*:\s+", " - ", topic)          # "IA: ciclo" → "IA - ciclo"
+    name = _UNSAFE_PATH_CHARS.sub("-", name).strip().strip(".").strip()
     return name or "Unknown"
 
 
@@ -249,7 +250,7 @@ def _read_user_section(summary_path: Path) -> str | None:
     return notes
 
 
-def _read_frontmatter(path: Path) -> dict[str, str]:
+def read_frontmatter(path: Path) -> dict[str, str]:
     """Minimal frontmatter reader: top-level 'key: value' pairs, quotes removed."""
     text = path.read_text(encoding="utf-8")
     if not text.startswith("---\n"):
@@ -277,7 +278,7 @@ def write_index(wiki_dir: Path) -> Path:
     """
     entries = []
     for summary in sorted(wiki_dir.glob("*/* — Resumo.md")):
-        meta = _read_frontmatter(summary)
+        meta = read_frontmatter(summary)
         folder = summary.parent.name
         entries.append({
             "folder": folder,
@@ -360,3 +361,38 @@ views:
     base_path.parent.mkdir(parents=True, exist_ok=True)
     base_path.write_text(content, encoding="utf-8")
     return True
+
+
+# ── Inbox ──────────────────────────────────────────────────────────────────────
+
+INBOX_EXTENSIONS = {".pdf", ".txt", ".md"}
+
+
+def find_unprocessed(vault: Path, ai_folder: str = "IA") -> list[Path]:
+    """
+    Files in {vault}/{ai_folder}/raw/ that no summary points to yet.
+
+    A file counts as processed when a summary's ``original`` frontmatter links
+    to it (written by ObsidianWriter). Hidden files and unsupported types are
+    skipped. Sorted oldest first, so the inbox is processed in arrival order.
+    """
+    ai_dir = vault / (_safe_folder_name(ai_folder) if ai_folder else "IA")
+    raw_dir = ai_dir / "raw"
+    if not raw_dir.is_dir():
+        return []
+
+    processed: set[str] = set()
+    for summary in (ai_dir / "wiki").glob("*/* — Resumo.md"):
+        link = read_frontmatter(summary).get("original", "")
+        if link.startswith("[[") and link.endswith("]]"):
+            processed.add(link[2:-2])
+
+    pending = []
+    for path in raw_dir.rglob("*"):
+        if not path.is_file() or path.name.startswith("."):
+            continue
+        if path.suffix.lower() not in INBOX_EXTENSIONS:
+            continue
+        if path.relative_to(vault).as_posix() not in processed:
+            pending.append(path)
+    return sorted(pending, key=lambda p: (p.stat().st_mtime, p.name))
