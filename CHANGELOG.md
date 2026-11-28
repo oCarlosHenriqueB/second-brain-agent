@@ -6,6 +6,49 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.0.0] — 2026-06-06
+
+### Added
+
+**ObsidianWriter**
+- `core/writer.py` — new `ObsidianWriter` class implementing `BaseWriter`
+- Saves outputs directly into an Obsidian vault under `{vault}/{topic}/`
+- Generates YAML frontmatter in each file: `title`, `date`, `tags`, `source`
+- Activated automatically when `OBSIDIAN_VAULT_PATH` is set in the environment
+
+**Provider system**
+- `tools/base.py` — `SummarizeProvider` and `FlashcardProvider` Protocols
+- `tools/anthropic_provider.py` — Anthropic Claude implementation
+- `tools/ollama_provider.py` — Ollama local implementation (default, free)
+- `tools/mock_provider.py` — deterministic mock for tests and CI
+- `tools/summarizer.py` and `tools/flashcard_generator.py` refactored as routers
+- Provider selected via `LLM_PROVIDER` environment variable
+
+**CLI improvements**
+- `cli/main.py` — automatic writer selection: `ObsidianWriter` if `OBSIDIAN_VAULT_PATH` is set, `FileWriter` otherwise
+- Writer destination shown in output
+
+**Tests**
+- `tests/test_writer.py` — `ObsidianWriter` and `FileWriter` tests (folder layout, frontmatter, escaping, unsafe topics)
+
+**Configuration**
+- `.env.example` — documented `OBSIDIAN_VAULT_PATH`, `LLM_PROVIDER`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`
+
+### Fixed
+- `ObsidianWriter` — quotes in topic or source no longer break the YAML frontmatter
+- `ObsidianWriter` — topics with `/`, `..` or other unsafe characters map to a single folder inside the vault
+- `core/models.Flashcard` — added `to_markdown()` method and whitespace stripping in `__init__`
+- `tests/test_summarizer.py` — rewritten to use `LLM_PROVIDER=mock`; removed stale `anthropic` patches
+- `tests/test_flashcard_generator.py` — rewritten to use `LLM_PROVIDER=mock`; imports `Flashcard` from `core.models`
+
+### Architectural decisions
+- `core/pipeline.py` was not modified — Rule #3 and Rule #5 enforced
+- `Flashcard` consolidated as single source of truth in `core/models.py`
+- `tools/base.py` uses `core.models.Flashcard` to avoid circular imports
+- Provider routing happens inside `tools/` — core layer is unaware
+
+---
+
 ## [1.0.0] — 2026-06-06
 
 ### Added
@@ -27,35 +70,37 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - Flags: `--file`, `--topic`, `--output-dir`
 
 **Tests**
-- `tests/test_summarizer.py` — 7 unit tests, all LLM calls mocked
-- `tests/test_flashcard_generator.py` — 13 unit tests, all LLM calls mocked
-- `tests/test_pipeline.py` — 8 unit tests including Rule #5 enforcement
+- `tests/test_summarizer.py` — unit tests, all LLM calls mocked
+- `tests/test_flashcard_generator.py` — unit tests, all LLM calls mocked
+- `tests/test_pipeline.py` — unit tests including Rule #5 enforcement
 
 **Documentation**
 - `ARCHITECTURE.md` — 5 architectural rules, dependency flow, decisions log, versioning roadmap
 - `README.md` — setup instructions, usage, options table, roadmap
 
 ### Architectural decisions
-
 - Dependencies flow downward only: `cli → core → tools`
 - `core/` never imports LLM SDKs (Rule #5)
 - `pipeline.py` receives writer via dependency injection — no filesystem knowledge (Rule #3)
 - No premature abstractions: `LLMProvider` deferred to V4+ (Rule #2)
 
 ### Known limitations
-
 - Only plain text (`.txt`) is supported as input
 - Single output format: Markdown files
 - Single LLM provider: Anthropic Claude
 
 ---
 
-## [Unreleased]
+## [Unreleased] — Validation Phase
 
-### Planned — V2
-- `ObsidianWriter` — saves outputs directly to an Obsidian vault
+> No new features will be added until real-world usage data justifies them.
 
-### Planned — V3
+### In progress
+- Daily use with real articles and study materials
+- Quality assessment of summaries and flashcards inside Obsidian
+- Logging of observed issues and improvement opportunities
+
+### Planned — V3 (post-validation)
 - `ingestion/pdf.py` — PDF as input source
 
 ### Planned — V4
