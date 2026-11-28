@@ -19,6 +19,8 @@ second-brain-agent/
 │   ├── pipeline.py # Orchestration: text → ProcessResult
 │   └── writer.py   # Output adapter interface + FileWriter + ObsidianWriter
 ├── ingestion/      # Input adapters — one file per source type
+│   ├── __init__.py # load(): routes by file extension
+│   ├── pdf.py      # PDF loader
 │   └── text.py     # Plain text loader
 ├── tools/                    # LLM integrations only — no business logic
 │   ├── base.py               # LLMProvider Protocol (SummarizeProvider, FlashcardProvider)
@@ -42,7 +44,7 @@ cli/  ──►  core/pipeline  ──►  tools/
                 ├──►  core/models
                 └──►  core/writer (BaseWriter)
                             └──►  FileWriter
-                                  ObsidianWriter
+                                  ObsidianWriter (IA/raw + IA/wiki)
 
 ingestion/  ──►  cli/  (text loaded before pipeline is called)
 ```
@@ -107,7 +109,7 @@ as the shared return type, avoiding circular imports between `tools/` modules.
 | V1 | MVP: text → summary + flashcards → Markdown files | ✅ Done |
 | V2 | `ObsidianWriter` — save outputs directly to Obsidian vault | ✅ Done |
 | — | Validation phase — daily use with real content | 🔄 In progress |
-| V3 | `ingestion/pdf.py` — PDF as input source | Planned (post-validation) |
+| V3 | `ingestion/pdf.py` — PDF as input source | ✅ Done |
 | V4 | `ingestion/youtube.py`, `ingestion/web.py` | Planned |
 | V5 | ChromaDB + semantic memory + connections between notes | Planned |
 
@@ -179,4 +181,64 @@ identical names.
 and adds a `[[link]]` from each note to the other. `FileWriter` keeps `summary.md` /
 `flashcards.md`. Writers expose `summary_path` / `flashcards_path` so the CLI prints
 the real destination without knowing the naming rule.
+
+### 2026-11 — PDF ingestion: routing function, not a BaseIngestion class
+**Context:** V3 adds the second loader (`ingestion/pdf.py`). Rule #2 said a
+`BaseIngestion` abstraction would only appear with a second loader.
+**Decision:** no class. Loaders stay plain functions with the same shape
+(`load(path, ...) -> str`), and `ingestion.load()` picks one by file extension
+(`.pdf` → `pdf.load`, anything else → `text.load`).
+**Why:** loaders hold no state and share no behaviour beyond the signature; a
+dispatch function gives the CLI a single entry point at a fraction of the code.
+Revisit when a loader needs configuration or a non-file source (V4: YouTube, web).
+**Details:** text comes from the PDF text layer via `pypdf`; hyphenated line breaks
+are joined and bare page-number lines dropped. Scanned PDFs raise a clear error
+(OCR out of scope). `--pages` uses 1-based ranges (`1-3,7`).
+
+### 2026-11 — Long texts are processed in parts inside the Ollama provider
+**Context:** PDFs easily exceed the 8k-token context of a local model.
+**Decision:** `tools/ollama_provider.py` splits texts over `OLLAMA_CHUNK_WORDS`
+(default 2,500 ≈ 4k tokens) on paragraph boundaries. The summary gets one section
+per part; the flashcard target is shared across parts in proportion to their size,
+and earlier questions are passed along to avoid repeats.
+**Why per-part sections instead of a final "summary of summaries":** it keeps the
+details of every part, costs one LLM call less, and a merge step with a 3B model
+tended to drop content.
+**Why in the provider:** the context limit belongs to the model. The pipeline and
+the Anthropic provider (200k context) are unchanged (Rule #5).
+**Trade-off:** a cut in the middle of a topic can confuse the model about that
+part; paragraph boundaries reduce but don't remove it.
+
+### 2026-11 — AI area in the vault: raw/ + wiki/, review status
+**Context:** five reference videos on "second brain + AI" agreed on one point and
+disagreed on another. Agreed: keep sources (`raw/`) apart from what the AI writes
+(`wiki/`), Karpathy-style. Disagreed: whether the AI should write your notes at all.
+The strongest argument: AI-written summaries in your own notes create a false sense
+of learning — the processing step has to be yours.
+**Decision:** `ObsidianWriter` writes only inside `{vault}/IA/` (`OBSIDIAN_AI_FOLDER`).
+Originals are copied to `IA/raw/` and never edited. Notes carry `autor: ia` and
+`status: a-revisar`; the summary has an **O que eu entendi** section that the agent
+never overwrites. Reprocessing refreshes the AI text and resets the status.
+**Navigation without an LLM:** `Índice.md` (rebuilt every run, so never stale) and
+`Fila de revisão.base` (an Obsidian Base filtered by status — created once, since the
+user may customise its views). Both are deterministic, instant and free.
+**Why not a separate vault:** links between the user's notes and the AI's wiki only
+work inside one vault; a folder boundary is enough.
+**Trade-off:** notes created before this change stay at the vault root and must be moved.
+
+### 2026-11 — Flashcards from small windows, repeats filtered by word overlap
+**Context:** a 4,562-word transcript gave 5–9 of the 12 target cards. Logging each call
+showed the 3B model, given a 2,400-word part, kept returning the same generic questions
+("O que é o Obsidian?") even when told which ones already existed; each retry cost ~70s.
+Exact-match de-duplication let rephrasings through.
+**Decision:** flashcards are generated per ~700-word window, each asking for its share
+plus one; a shortfall carries over to the next window instead of retrying. Questions
+and summary bullets are compared by Jaccard similarity of their content words (stop
+words removed, words cut to 6 letters as a cheap stem): ≥ 0.6 for questions, ≥ 0.7 for
+bullets counts as a repeat.
+**Why not more retries or a bigger model:** retries returned the same answers, and the
+machine (8GB) can't run a larger model comfortably. Smaller windows cost the same
+prompt tokens in total and steer the model to details it used to skip.
+**Summary parts stay at 2,500 words:** the summary needs the wider view; only its
+repeated bullets are filtered.
 

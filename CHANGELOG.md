@@ -6,6 +6,48 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [3.0.0] — 2026-11-28
+
+### Added
+
+**PDF input**
+- `ingestion/pdf.py` — reads the PDF text layer with `pypdf`; joins hyphenated line breaks and drops bare page numbers
+- `--pages` / `-p` — 1-based page selection (`5`, `1-10`, `1-3,7,10-12`)
+- Clear errors for scanned PDFs (no text layer), password-protected and unreadable files
+- `ingestion.load()` — picks the loader by extension (`.pdf` → PDF, others → text); `.md` now accepted
+
+**Long texts (Ollama)**
+- Texts over `OLLAMA_CHUNK_WORDS` (default 2,500) are processed in parts split on paragraph boundaries
+- Summary has one `## Parte N/M` section per part
+- Flashcards are shared across parts in proportion to their size, without repeats
+- CLI warns that long texts take several minutes
+
+**Tests**
+- `tests/test_ingestion.py` — PDF loading, page selection, routing
+- `tests/pdf_factory.py` — builds small PDFs on the fly (no binary fixtures)
+- Chunking tests in `tests/test_ollama_provider.py`; PDF + `--pages` CLI tests
+
+**Output quality (Ollama)** — from a real 4,500-word run that gave 5–9 of 12 cards
+- Flashcards are generated from ~700-word windows (`OLLAMA_CARD_WINDOW_WORDS`) instead of 2,500-word parts, so the model stays on specific content; each window asks for one extra card and a shortfall moves on to the next window
+- Rephrased questions count as repeats ("O que é a diferença entre X e Y?" ≈ "Diferença entre X e Y?"; a question contained in another) — word-overlap similarity with simple 6-letter stems
+- Repeated or rephrased summary bullets are dropped, as are blank lines between bullets
+- Default model is `llama3.2:3b` (the bare `llama3.2` tag may not be installed)
+
+**AI area in the Obsidian vault**
+- Notes go to `{vault}/IA/wiki/<Tema>/` instead of the vault root; the user's own notes are never touched
+- Originals are copied once to `{vault}/IA/raw/` (same file stored once, name clashes get `-2`) and linked from both notes
+- Frontmatter adds `tema`, `autor: ia`, `status: a-revisar`, `original`
+- Summary ends with an **O que eu entendi** section for the user; it survives reprocessing
+- `IA/wiki/Índice.md` — every topic, newest first, with status and source; rebuilt on each run
+- `IA/Fila de revisão.base` — Obsidian Base listing notes still `a-revisar`; created once, never overwritten
+- `OBSIDIAN_AI_FOLDER` to rename the area (default `IA`)
+
+### Changed
+- Obsidian output moved from `{vault}/<Tema>/` to `{vault}/IA/wiki/<Tema>/`
+- `source` in note frontmatter is the file name (plus pages, when given) instead of the full path
+
+---
+
 ## [2.0.0] — 2026-06-06
 
 ### Added
@@ -112,9 +154,6 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - Daily use with real articles and study materials
 - Quality assessment of summaries and flashcards inside Obsidian
 - Logging of observed issues and improvement opportunities
-
-### Planned — V3 (post-validation)
-- `ingestion/pdf.py` — PDF as input source
 
 ### Planned — V4
 - `ingestion/youtube.py` — YouTube transcripts as input

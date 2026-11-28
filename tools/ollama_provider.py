@@ -31,7 +31,7 @@ from core.models import Flashcard
 # ── Constants ──────────────────────────────────────────────────────────────────
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
+DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
 
 _THRESHOLDS = [(1_500, 8), (5_000, 12)]
 _LONG_COUNT = 20
@@ -41,6 +41,15 @@ _NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
 _TIMEOUT_S = 300
 _MAX_EXTRA_ATTEMPTS = 2
 
+# Flashcards come from small windows of the text: a 3B model asked about 2,500 words
+# drifts to generic definitions and repeats itself; ~700 words keeps it on the details.
+_CARD_WINDOW_WORDS = int(os.getenv("OLLAMA_CARD_WINDOW_WORDS", "700"))
+# Ask for one extra card per window: duplicates get filtered out afterwards.
+_OVERASK = 1
+# Questions / bullets sharing this much vocabulary count as the same idea.
+_SAME_QUESTION = 0.6
+_SAME_BULLET = 0.7
+
 # Very short texts can't support 8 good cards: ~1 card per 20 words, minimum 3.
 _WORDS_PER_CARD = 20
 _MIN_CARDS = 3
@@ -49,6 +58,11 @@ _MIN_CARDS = 3
 _WORDS_PER_BULLET = 40
 _MIN_BULLETS = 3
 _MAX_BULLETS = 12
+
+# Long texts (e.g. PDFs) are processed in parts that fit the context window.
+# ~2,500 words ≈ 4k tokens in Portuguese, leaving room for the prompt and the reply.
+_CHUNK_WORDS = int(os.getenv("OLLAMA_CHUNK_WORDS", "2500"))
+_PART_LABEL = {"pt": "Parte", "en": "Part"}
 
 _STOPWORDS = {
     "pt": {"o", "a", "os", "as", "de", "do", "da", "dos", "das", "em", "no", "na",
@@ -141,8 +155,38 @@ def summarize(text: str) -> str:
         raise ValueError("Input text must not be empty.")
 
     lang = _detect_language(text)
-    prompt = PROMPTS[lang]["summary"].format(text=text, bullets=_max_bullets(len(text.split())))
-    return _call_ollama(prompt, temperature=0.2).strip()
+    chunks = _split_chunks(text)
+    if len(chunks) == 1:
+        return _summarize_chunk(text, lang)
+
+    # Long text: one section per part, so details from every part survive.
+    label = _PART_LABEL[lang]
+    sections = [
+        f"## {label} {i}/{len(chunks)}\n\n{_summarize_chunk(chunk, lang)}"
+        for i, chunk in enumerate(chunks, start=1)
+    ]
+    return "\n\n".join(sections)
+
+
+def _summarize_chunk(chunk: str, lang: str) -> str:
+    prompt = PROMPTS[lang]["summary"].format(text=chunk, bullets=_max_bullets(len(chunk.split())))
+    return _dedupe_bullets(_call_ollama(prompt, temperature=0.2))
+
+
+def _dedupe_bullets(summary: str) -> str:
+    """Drop bullets that repeat an earlier one and the blank lines between bullets."""
+    kept: list[str] = []
+    seen: list[set[str]] = []
+    for line in summary.strip().splitlines():
+        if not line.strip():
+            continue
+        if line.lstrip().startswith(("- ", "* ")):
+            words = _content_words(line)
+            if any(_similar(words, other) >= _SAME_BULLET for other in seen):
+                continue
+            seen.append(words)
+        kept.append(line.rstrip())
+    return "\n".join(kept)
 
 
 # ── Flashcards ─────────────────────────────────────────────────────────────────
@@ -156,14 +200,23 @@ def generate_flashcards(text: str) -> tuple[list[Flashcard], str]:
     target_count = _target_count(word_count)
     lang = _detect_language(text)
 
+    windows = _split_chunks(text, _CARD_WINDOW_WORDS)
+    quotas = _split_quota(target_count, [len(w.split()) for w in windows])
+    # A single window may retry; with many windows, a shortfall moves on to the next one.
+    attempts = 1 + _MAX_EXTRA_ATTEMPTS if len(windows) == 1 else 1
+
     cards: list[Flashcard] = []
-    for _ in range(1 + _MAX_EXTRA_ATTEMPTS):
-        missing = target_count - len(cards)
-        if missing <= 0:
-            break
-        prompt = _flashcard_prompt(text, missing, lang, existing=cards)
-        raw = _call_ollama(prompt, temperature=0.3, schema=FLASHCARD_SCHEMA)
-        cards = _merge_unique(cards, _parse_cards(raw))
+    goal = 0
+    for window, quota in zip(windows, quotas):
+        goal += quota
+        for _ in range(attempts):
+            missing = goal - len(cards)
+            if missing <= 0:
+                break
+            ask = missing + (_OVERASK if len(windows) > 1 else 0)
+            prompt = _flashcard_prompt(window, ask, lang, existing=cards)
+            raw = _call_ollama(prompt, temperature=0.3, schema=FLASHCARD_SCHEMA)
+            cards = _merge_unique(cards, _parse_cards(raw))[:goal]
 
     cards = cards[:target_count]
     return cards, _format_markdown(cards, word_count, target_count)
@@ -226,6 +279,56 @@ def _detect_language(text: str) -> str:
     return "en" if scores["en"] > scores["pt"] else "pt"
 
 
+def _split_chunks(text: str, max_words: int | None = None) -> list[str]:
+    """
+    Split ``text`` into parts of at most ``max_words`` words, on paragraph
+    boundaries when possible. Short texts come back as a single part.
+    """
+    max_words = max_words or _CHUNK_WORDS
+    if len(text.split()) <= max_words:
+        return [text]
+
+    chunks: list[str] = []
+    current: list[str] = []
+    size = 0
+    for para in re.split(r"\n\s*\n", text):
+        words = para.split()
+        if not words:
+            continue
+        piece = para.strip()
+        # A single paragraph larger than a part is cut by words.
+        while len(words) > max_words:
+            if current:
+                chunks.append("\n\n".join(current))
+                current, size = [], 0
+            chunks.append(" ".join(words[:max_words]))
+            words = words[max_words:]
+            piece = " ".join(words)
+        if size + len(words) > max_words and current:
+            chunks.append("\n\n".join(current))
+            current, size = [], 0
+        if not words:
+            continue
+        current.append(piece)
+        size += len(words)
+    if current:
+        chunks.append("\n\n".join(current))
+    return chunks
+
+
+def _split_quota(total: int, weights: list[int]) -> list[int]:
+    """Share ``total`` cards across parts in proportion to their size (largest remainder)."""
+    if len(weights) == 1:
+        return [total]
+    whole = sum(weights)
+    raw = [total * w / whole for w in weights]
+    quotas = [int(r) for r in raw]
+    by_remainder = sorted(range(len(raw)), key=lambda i: raw[i] - quotas[i], reverse=True)
+    for i in by_remainder[: total - sum(quotas)]:
+        quotas[i] += 1
+    return quotas
+
+
 def _target_count(word_count: int) -> int:
     for threshold, count in _THRESHOLDS:
         if word_count < threshold:
@@ -255,19 +358,48 @@ def _parse_cards(raw: str) -> list[Flashcard]:
 
 
 def _merge_unique(existing: list[Flashcard], new: list[Flashcard]) -> list[Flashcard]:
-    """Append cards whose question isn't already present (case/space-insensitive)."""
-    seen = {_normalize(c.front) for c in existing}
+    """
+    Append cards that ask something new. A question counts as a repeat when it
+    shares most of its content words with an earlier one ("O que é a diferença
+    entre X e Y?" ≈ "Diferença entre X e Y?").
+    """
+    seen = [_content_words(c.front) for c in existing]
     merged = list(existing)
     for card in new:
-        key = _normalize(card.front)
-        if key and key not in seen:
-            seen.add(key)
-            merged.append(card)
+        words = _content_words(card.front)
+        if not words or any(_similar(words, other) >= _SAME_QUESTION for other in seen):
+            continue
+        seen.append(words)
+        merged.append(card)
     return merged
 
 
-def _normalize(question: str) -> str:
-    return " ".join(question.lower().split()).rstrip("?").strip()
+# Words that carry no topic: articles, prepositions, question words.
+_FILLER = set().union(*_STOPWORDS.values()) | {
+    "que", "qual", "quais", "quem", "quando", "onde", "porque", "por", "pelo", "pela",
+    "nos", "nas", "um", "uns", "umas", "seu", "seus", "suas", "isso", "esse", "essa",
+    "este", "esta", "ser", "ter", "há", "e", "é",
+    "what", "which", "who", "when", "where", "why", "how", "does", "do", "is", "are",
+}
+
+
+def _content_words(text: str) -> set[str]:
+    """Topic words, cut to 6 letters so "indexa"/"indexar"/"indexação" match."""
+    return {w[:6] for w in re.findall(r"\w+", text.lower()) if w not in _FILLER}
+
+
+def _similar(a: set[str], b: set[str]) -> float:
+    """
+    How much two word sets overlap, 0–1. Jaccard similarity, except that a set
+    of 2+ words fully contained in the other counts as the same idea
+    ("O que é o segundo cérebro?" ⊂ "O que é um segundo cérebro em relação ao Obsidian?").
+    """
+    if not a or not b:
+        return 0.0
+    shared = len(a & b)
+    if shared == min(len(a), len(b)) >= 2:
+        return 1.0
+    return shared / len(a | b)
 
 
 def _parse_markdown(raw: str) -> list[Flashcard]:

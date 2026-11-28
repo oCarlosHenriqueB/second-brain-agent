@@ -2,7 +2,7 @@
 
 > Transform consumed content into structured, reusable knowledge — locally, for free.
 
-An AI-powered personal knowledge agent that reads a text file and produces a summary and flashcards, saved as Markdown files ready for Obsidian, Notion, or any note-taking tool.
+An AI-powered personal knowledge agent that reads a PDF or text file and produces a summary and flashcards, saved as Markdown files ready for Obsidian, Notion, or any note-taking tool.
 
 ---
 
@@ -46,7 +46,9 @@ second-brain-agent/
 │   ├── pipeline.py          # Orchestration: text → ProcessResult
 │   └── writer.py            # Output adapters: BaseWriter + FileWriter + ObsidianWriter
 ├── ingestion/               # Input adapters — one file per source type
-│   └── text.py              # Plain text loader
+│   ├── __init__.py          # load(): picks the loader by file extension
+│   ├── pdf.py               # PDF loader (text layer, page selection)
+│   └── text.py              # Plain text loader (.txt, .md)
 ├── tools/                   # LLM integrations only
 │   ├── base.py              # LLMProvider Protocol
 │   ├── summarizer.py        # Router — delegates to active provider
@@ -132,31 +134,62 @@ export OLLAMA_MODEL=llama3.2:3b
 python3 -m cli.main --file artigo.txt --topic "RAG"
 ```
 
-Creates in your vault:
+Everything the agent writes goes into an **AI area** (`IA/` by default), kept apart from
+your own notes — the AI is the librarian, not the author of your second brain:
 ```
 MyVault/
-└── RAG/
-    ├── RAG — Resumo.md      ← YAML frontmatter + link to the flashcards
-    └── RAG — Flashcards.md  ← YAML frontmatter + link to the summary
+├── (your notes — never touched)
+└── IA/
+    ├── raw/
+    │   └── artigo.txt              ← original, copied once, never edited
+    ├── wiki/
+    │   ├── Índice.md               ← every topic, newest first (regenerated each run)
+    │   └── RAG/
+    │       ├── RAG — Resumo.md     ← summary + "O que eu entendi" (yours)
+    │       └── RAG — Flashcards.md
+    └── Fila de revisão.base        ← Obsidian Base: notes still "a-revisar"
 ```
 
-Each file includes:
+Each note includes:
 ```yaml
 ---
 title: "RAG — Resumo"
-date: 2026-06-06
+tema: "RAG"
+date: 2026-11-28
 tags: ["second-brain", "summary"]
+autor: ia
+status: a-revisar
 source: "artigo.txt"
+original: "[[IA/raw/artigo.txt]]"
 ---
 ```
+
+**Review loop:** read the summary, write what you understood under **O que eu entendi**,
+study the flashcards, then change `status` to `revisado` — the note leaves the review
+queue and the index shows ✅. Reprocessing a topic refreshes the AI part, keeps your
+section and sets the status back to `a-revisar`.
+
+Set `OBSIDIAN_AI_FOLDER` to use another folder name.
+
+### PDF input
+
+```bash
+python3 -m cli.main --file apostila.pdf --topic "Biologia"
+python3 -m cli.main --file apostila.pdf --topic "Fotossíntese" --pages 12-18
+```
+
+- Reads the PDF's text layer. Scanned PDFs (images only) are reported with a clear error — OCR is not supported yet.
+- `--pages` takes 1-based pages: `5`, `1-10`, `1-3,7,10-12`.
+- Long texts (over ~2,500 words) are processed in parts with the Ollama provider: the summary gets one section per part and flashcards are spread across parts. Expect a few minutes per part on an 8GB M1.
 
 ### Options
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--file`, `-f` | Path to input text file | required |
+| `--file`, `-f` | Input file: `.pdf`, `.txt` or `.md` | required |
 | `--topic`, `-t` | Label used in output headers | `"Unknown"` |
 | `--output-dir`, `-o` | Output directory (FileWriter only) | `outputs/` |
+| `--pages`, `-p` | PDF only: pages to read, e.g. `1-10` or `1-3,7` | all pages |
 
 ---
 
@@ -176,7 +209,7 @@ pytest tests/ -v
 | V1 | Text → Summary + Flashcards → Markdown | ✅ Done |
 | V2 | Obsidian output adapter | ✅ Done |
 | — | **Validation Phase** — daily use with real content | 🔄 In progress |
-| V3 | PDF input adapter | Planned (post-validation) |
+| V3 | PDF input adapter + long-text processing | ✅ Done |
 | V4 | YouTube + web ingestion | Planned |
 | V5 | ChromaDB + semantic memory | Planned |
 
