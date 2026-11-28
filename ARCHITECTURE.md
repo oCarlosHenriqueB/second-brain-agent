@@ -226,3 +226,19 @@ user may customise its views). Both are deterministic, instant and free.
 work inside one vault; a folder boundary is enough.
 **Trade-off:** notes created before this change stay at the vault root and must be moved.
 
+### 2026-11 — Flashcards from small windows, repeats filtered by word overlap
+**Context:** a 4,562-word transcript gave 5–9 of the 12 target cards. Logging each call
+showed the 3B model, given a 2,400-word part, kept returning the same generic questions
+("O que é o Obsidian?") even when told which ones already existed; each retry cost ~70s.
+Exact-match de-duplication let rephrasings through.
+**Decision:** flashcards are generated per ~700-word window, each asking for its share
+plus one; a shortfall carries over to the next window instead of retrying. Questions
+and summary bullets are compared by Jaccard similarity of their content words (stop
+words removed, words cut to 6 letters as a cheap stem): ≥ 0.6 for questions, ≥ 0.7 for
+bullets counts as a repeat.
+**Why not more retries or a bigger model:** retries returned the same answers, and the
+machine (8GB) can't run a larger model comfortably. Smaller windows cost the same
+prompt tokens in total and steer the model to details it used to skip.
+**Summary parts stay at 2,500 words:** the summary needs the wider view; only its
+repeated bullets are filtered.
+

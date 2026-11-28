@@ -27,6 +27,12 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 - `tests/pdf_factory.py` — builds small PDFs on the fly (no binary fixtures)
 - Chunking tests in `tests/test_ollama_provider.py`; PDF + `--pages` CLI tests
 
+**Output quality (Ollama)** — from a real 4,500-word run that gave 5–9 of 12 cards
+- Flashcards are generated from ~700-word windows (`OLLAMA_CARD_WINDOW_WORDS`) instead of 2,500-word parts, so the model stays on specific content; each window asks for one extra card and a shortfall moves on to the next window
+- Rephrased questions count as repeats ("O que é a diferença entre X e Y?" ≈ "Diferença entre X e Y?"; a question contained in another) — word-overlap similarity with simple 6-letter stems
+- Repeated or rephrased summary bullets are dropped, as are blank lines between bullets
+- Default model is `llama3.2:3b` (the bare `llama3.2` tag may not be installed)
+
 **AI area in the Obsidian vault**
 - Notes go to `{vault}/IA/wiki/<Tema>/` instead of the vault root; the user's own notes are never touched
 - Originals are copied once to `{vault}/IA/raw/` (same file stored once, name clashes get `-2`) and linked from both notes
