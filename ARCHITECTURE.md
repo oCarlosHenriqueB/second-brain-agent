@@ -17,7 +17,7 @@ second-brain-agent/
 ├── core/           # Business logic — no LLM SDKs, no interface dependencies
 │   ├── models.py   # Domain models: Summary, FlashcardDeck, ProcessResult
 │   ├── pipeline.py # Orchestration: text → ProcessResult
-│   └── writer.py   # Output adapter interface + FileWriter
+│   └── writer.py   # Output adapter interface + FileWriter + ObsidianWriter
 ├── ingestion/      # Input adapters — one file per source type
 │   └── text.py     # Plain text loader
 ├── tools/                    # LLM integrations only — no business logic
@@ -42,7 +42,7 @@ cli/  ──►  core/pipeline  ──►  tools/
                 ├──►  core/models
                 └──►  core/writer (BaseWriter)
                             └──►  FileWriter
-                                  ObsidianWriter (V2)
+                                  ObsidianWriter
 
 ingestion/  ──►  cli/  (text loaded before pipeline is called)
 ```
@@ -105,8 +105,9 @@ as the shared return type, avoiding circular imports between `tools/` modules.
 | Version | Scope | Status |
 |---------|-------|--------|
 | V1 | MVP: text → summary + flashcards → Markdown files | ✅ Done |
-| V2 | `ObsidianWriter` — save outputs directly to Obsidian vault | Planned |
-| V3 | `ingestion/pdf.py` — PDF as input source | Planned |
+| V2 | `ObsidianWriter` — save outputs directly to Obsidian vault | ✅ Done |
+| — | Validation phase — daily use with real content | 🔄 In progress |
+| V3 | `ingestion/pdf.py` — PDF as input source | Planned (post-validation) |
 | V4 | `ingestion/youtube.py`, `ingestion/web.py` | Planned |
 | V5 | ChromaDB + semantic memory + connections between notes | Planned |
 
@@ -147,3 +148,35 @@ interface drift across providers. Rule #2 is satisfied — the need is concrete.
 `core/models.py` (neutral location), not from `tools/flashcard_generator.py`.
 This eliminates any risk of circular imports within `tools/`.
 **Impact on pipeline:** zero. `core/pipeline.py` was not modified.
+
+### 2026-11 — ObsidianWriter selected by environment, not by flag
+**Decision:** `cli/main.py` picks `ObsidianWriter` when `OBSIDIAN_VAULT_PATH` is set,
+`FileWriter` otherwise. No new CLI flag.
+**Reason:** the vault path is a per-machine setting, not a per-run choice; it lives
+in `.env` next to `LLM_PROVIDER`. The pipeline is unchanged (Rule #3).
+**Safety:** the topic is turned into a single folder name (characters such as `/`,
+`:`, `?`, `#` are replaced by `-`), so a topic can never create nested folders or
+write outside the vault. Frontmatter strings are JSON-quoted, which is valid YAML
+and survives quotes in topics or file names.
+
+### 2026-11 — Ollama prompts tuned for small local models
+**Context:** first real run with `llama3.2:1b` on a 111-word Portuguese text gave a
+one-sentence summary and 1–6 flashcards in English, with factual slips.
+The parser was fine; the model ignored "match the input language" and the requested count.
+**Decision:** inside `tools/ollama_provider.py` only — detect the language and write the
+prompt in it, request flashcards as JSON (Ollama `format` schema), lower the temperature,
+retry for missing cards, size cards and summary bullets to the text length, and
+recommend `llama3.2:3b`.
+**Why not in `core/`:** prompt and retry policy are provider details (Rule #5);
+the pipeline and other providers are unchanged.
+**Result (same text, 3B):** 3 bullets covering the whole text, 5 distinct cards in Portuguese.
+
+### 2026-11 — Obsidian note names include the topic
+**Context:** first run in a real vault. Every topic produced `summary.md` and
+`flashcards.md`, so the quick switcher, search and `[[links]]` would list many
+identical names.
+**Decision:** `ObsidianWriter` writes `{topic} — Resumo.md` and `{topic} — Flashcards.md`
+and adds a `[[link]]` from each note to the other. `FileWriter` keeps `summary.md` /
+`flashcards.md`. Writers expose `summary_path` / `flashcards_path` so the CLI prints
+the real destination without knowing the naming rule.
+

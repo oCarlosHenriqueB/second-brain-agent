@@ -31,6 +31,7 @@ Done. 42 words in summary · 8 flashcards generated.
 
 - **Summary** — concise, preserves key concepts, matches the input language
 - **Flashcards** — quantity scales with text length (8 / 12 / 20 cards)
+- **Obsidian integration** — saves directly to your vault with YAML frontmatter
 - **Multiple LLM providers** — Ollama (free, local), Anthropic, or Mock for CI
 - **Markdown output** — works with Obsidian, Notion, Logseq, and any editor
 
@@ -43,7 +44,7 @@ second-brain-agent/
 ├── core/                    # Business logic — no LLM SDKs, no interface coupling
 │   ├── models.py            # Domain models: Summary, FlashcardDeck, ProcessResult
 │   ├── pipeline.py          # Orchestration: text → ProcessResult
-│   └── writer.py            # Output adapters: BaseWriter (ABC) + FileWriter
+│   └── writer.py            # Output adapters: BaseWriter + FileWriter + ObsidianWriter
 ├── ingestion/               # Input adapters — one file per source type
 │   └── text.py              # Plain text loader
 ├── tools/                   # LLM integrations only
@@ -55,7 +56,7 @@ second-brain-agent/
 │   └── mock_provider.py
 ├── cli/                     # Thin CLI wrapper
 │   └── main.py
-└── tests/                   # 16 unit tests — all external calls mocked
+└── tests/                   # Unit tests — all external calls mocked
 ```
 
 Dependencies flow downward only: `cli → core → tools`.
@@ -73,7 +74,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full decision log and architect
 ## Setup
 
 ```bash
-git clone https://github.com/your-username/second-brain-agent.git
+git clone https://github.com/oCarlosHenriqueB/second-brain-agent.git
 cd second-brain-agent
 
 python3 -m venv .venv
@@ -84,6 +85,9 @@ pip install -r requirements.txt
 cp .env.example .env
 # Edit .env — set LLM_PROVIDER and credentials
 ```
+
+The CLI reads `.env` from the project root automatically. Variables exported in the
+shell take precedence, so `LLM_PROVIDER=mock python3 -m cli.main ...` still overrides it.
 
 ---
 
@@ -101,23 +105,49 @@ Select the provider via the `LLM_PROVIDER` environment variable:
 
 ```bash
 # Install from https://ollama.com/download
-ollama pull llama3.2:1b   # ~1.3GB, recommended for 8GB RAM
+ollama pull llama3.2:3b   # ~2GB, recommended (works on 8GB RAM)
+# llama3.2:1b (~1.3GB) also runs, but returns fewer cards and repeats ideas
 ```
 
 ---
 
 ## Usage
 
-```bash
-# With Ollama (default)
-export LLM_PROVIDER=ollama
-export OLLAMA_MODEL=llama3.2:1b
-python3 -m cli.main --file artigo.txt --topic "RAG"
+### Standard (outputs to `outputs/`)
 
-# With Anthropic
-export LLM_PROVIDER=anthropic
-export ANTHROPIC_API_KEY=sk-ant-...
+```bash
+export LLM_PROVIDER=ollama
+export OLLAMA_MODEL=llama3.2:3b
 python3 -m cli.main --file artigo.txt --topic "RAG"
+```
+
+### With Obsidian integration
+
+Set `OBSIDIAN_VAULT_PATH` and the agent saves directly to your vault:
+
+```bash
+export OBSIDIAN_VAULT_PATH="/Users/yourname/Documents/MyVault"
+export LLM_PROVIDER=ollama
+export OLLAMA_MODEL=llama3.2:3b
+python3 -m cli.main --file artigo.txt --topic "RAG"
+```
+
+Creates in your vault:
+```
+MyVault/
+└── RAG/
+    ├── RAG — Resumo.md      ← YAML frontmatter + link to the flashcards
+    └── RAG — Flashcards.md  ← YAML frontmatter + link to the summary
+```
+
+Each file includes:
+```yaml
+---
+title: "RAG — Resumo"
+date: 2026-06-06
+tags: ["second-brain", "summary"]
+source: "artigo.txt"
+---
 ```
 
 ### Options
@@ -126,7 +156,7 @@ python3 -m cli.main --file artigo.txt --topic "RAG"
 |------|-------------|---------|
 | `--file`, `-f` | Path to input text file | required |
 | `--topic`, `-t` | Label used in output headers | `"Unknown"` |
-| `--output-dir`, `-o` | Directory for output files | `outputs/` |
+| `--output-dir`, `-o` | Output directory (FileWriter only) | `outputs/` |
 
 ---
 
@@ -144,8 +174,9 @@ pytest tests/ -v
 | Version | Scope | Status |
 |---------|-------|--------|
 | V1 | Text → Summary + Flashcards → Markdown | ✅ Done |
-| V2 | Obsidian output adapter | Planned |
-| V3 | PDF input adapter | Planned |
+| V2 | Obsidian output adapter | ✅ Done |
+| — | **Validation Phase** — daily use with real content | 🔄 In progress |
+| V3 | PDF input adapter | Planned (post-validation) |
 | V4 | YouTube + web ingestion | Planned |
 | V5 | ChromaDB + semantic memory | Planned |
 
